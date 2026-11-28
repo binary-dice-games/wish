@@ -164,7 +164,9 @@ void object_inspector::release(context& s) {
   description_label_.reset();
   row_field_order_.clear();
   value_widgets_.clear();
+  angle_widgets_.clear();
   drop_widgets_.clear();
+  menu_widgets_.clear();
 }
 
 context& object_inspector::require_dispatch_session() {
@@ -310,26 +312,31 @@ void object_inspector::set_target(context& s, dynamic_ptr target) {
           value_widget["width"_key] = -1.0f;
         }
       } else if (proto_field.is<float>()) {
-        if (proto_field.findAttribute<Angle>()) {
-          value_widget = stamp(s, "DragFloat"_key, row_path + ".value");
-          value_widget["label"_key] = std::string{};
-          value_widget["value"_key] = live.as<float>() * kDegreesPerRadian;
-          value_widget["speed"_key] = 0.5f;
-          value_widget["format"_key] = std::string{"%.1f\xC2\xB0"}; // degree sign (UTF-8)
-          value_widget["width"_key] = -1.0f;
-        } else if (const auto* r = proto_field.findAttribute<Range>()) {
-          value_widget = stamp(s, "SliderFloat"_key, row_path + ".value");
-          value_widget["label"_key] = std::string{};
-          value_widget["value"_key] = live.as<float>();
-          value_widget["min"_key] = static_cast<float>(r->min());
-          value_widget["max"_key] = static_cast<float>(r->max());
-          value_widget["width"_key] = -1.0f;
-        } else {
-          value_widget = stamp(s, "InputFloat"_key, row_path + ".value");
-          value_widget["label"_key] = std::string{};
-          value_widget["value"_key] = live.as<float>();
-          value_widget["width"_key] = -1.0f;
+        // Every float is a drag widget; the field's reflection attributes pick
+        // the clamp (Range) and the drag step (Step). An Angle field is shown
+        // in degrees (stored in radians).
+        const bool angle = proto_field.findAttribute<Angle>() != nullptr;
+        const auto* range = proto_field.findAttribute<Range>();
+        const auto* step = proto_field.findAttribute<Step>();
+        const float scale = angle ? kDegreesPerRadian : 1.0f;
+        value_widget = stamp(s, "DragFloat"_key, row_path + ".value");
+        value_widget["label"_key] = std::string{};
+        value_widget["value"_key] = live.as<float>() * scale;
+        if (range) {
+          value_widget["min"_key] = static_cast<float>(range->min()) * scale;
+          value_widget["max"_key] = static_cast<float>(range->max()) * scale;
         }
+        // Default step: 0.5 degrees, else 1/200 of the range, else 0.1.
+        float speed = angle ? 0.5f : 0.1f;
+        if (step)
+          speed = static_cast<float>(step->step()) * scale;
+        else if (range && !angle && range->max() > range->min())
+          speed = static_cast<float>((range->max() - range->min()) / 200.0);
+        value_widget["speed"_key] = speed;
+        value_widget["format"_key] = angle ? std::string{"%.1f\xC2\xB0"} : std::string{"%.3f"};
+        value_widget["width"_key] = -1.0f;
+        if (angle)
+          angle_widgets_.insert(wish_id_of(value_widget));
       } else if (proto_field.is<std::string>()) {
         value_widget = stamp(s, "InputText"_key, row_path + ".value");
         value_widget["label"_key] = std::string{};
@@ -391,6 +398,34 @@ void object_inspector::set_target(context& s, dynamic_ptr target) {
       auto row_children = dynamic_ptr{key_t{0U}, {}};
       (*row_children)[size_t{0}] = dynamic_ptr{name_label};
       (*row_children)[size_t{1}] = dynamic_ptr{value_widget};
+
+      // The owning app's per-field decoration (set_field_decorator()).
+      if (decorator_) {
+        const field_decoration deco = decorator_(rf.field_key);
+        if (!deco.name_color.empty())
+          name_label["text_color"_key] = deco.name_color;
+        if (!deco.tooltip_note.empty()) {
+          std::string tip = name_label->get_as<std::string>("tooltip"_key, std::string{});
+          name_label["tooltip"_key] = tip.empty() ? deco.tooltip_note : tip + "\n" + deco.tooltip_note;
+        }
+        if (!deco.menu.empty()) {
+          // A TableRow renders one ContextMenu child as the row's own
+          // right-click menu (render_table()).
+          auto menu = stamp(s, "ContextMenu"_key, row_path + ".menu");
+          auto items = dynamic_ptr{key_t{0U}, {}};
+          int32_t mi = 0;
+          for (const auto& [action, label] : deco.menu) {
+            auto item = stamp(s, "MenuItem"_key, row_path + ".menu.i" + std::to_string(mi));
+            item["label"_key] = label;
+            item["order"_key] = mi;
+            menu_widgets_[wish_id_of(item)] = field_menu_action{rf.field_key, action};
+            (*items)[static_cast<size_t>(mi++)] = dynamic_ptr{item};
+          }
+          menu["children"_key] = items;
+          menu->refresh_children_order();
+          (*row_children)[size_t{2}] = dynamic_ptr{menu};
+        }
+      }
       row["children"_key] = row_children;
 
       (*table_children)[idx++] = dynamic_ptr{row};
@@ -455,7 +490,7 @@ std::optional<object_inspector::field_edit> object_inspector::handle_changed(
     new_value[field_name] = payload.as<int32_t>("value"_key);
   } else if (current.is<float>()) {
     float v = payload.as<float>("value"_key);
-    new_value[field_name] = current.findAttribute<Angle>() ? v / kDegreesPerRadian : v;
+    new_value[field_name] = angle_widgets_.count(widget_id) ? v / kDegreesPerRadian : v;
   } else if (current.is<std::string>()) {
     new_value[field_name] = payload.as<std::string>("value"_key);
   } else if (current.is<std::vector<float>>()) {
@@ -477,6 +512,13 @@ std::optional<object_inspector::field_drop> object_inspector::handle_dropped(
   if (it == drop_widgets_.end())
     return std::nullopt;
   return field_drop{it->second, payload.as<std::string>("payload"_key)};
+}
+
+std::optional<object_inspector::field_menu_action> object_inspector::handle_menu_clicked(key_t widget_id) const {
+  auto it = menu_widgets_.find(widget_id);
+  if (it == menu_widgets_.end())
+    return std::nullopt;
+  return it->second;
 }
 
 dynamic object_inspector::do_construct(const dynamic& params) {
