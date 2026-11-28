@@ -1410,6 +1410,10 @@ class ui_tree_node : public cloneable_ui_element<ui_tree_node> {
   }
   /// @brief Zero-copy `icon` (empty fallback) -- see `cached_field_str()`.
   const std::string& icon_ref() const { return cached_field_str(icon_field_, bison::key_t{"icon"}); }
+  /// @brief `row_buttons`: Button children sit at the right end of the row.
+  bool row_buttons(bool def = false) const {
+    return cached_field_or<bool>(row_buttons_field_, bison::key_t{"row_buttons"}, def);
+  }
 
   /// @brief True iff @p is_open differs from the open state recorded on the
   /// previous call (or this is the first call); always updates the
@@ -1465,6 +1469,7 @@ class ui_tree_node : public cloneable_ui_element<ui_tree_node> {
   mutable bison::field* selected_field_ = nullptr;
   mutable bison::field* open_on_arrow_field_ = nullptr;
   mutable bison::field* icon_field_ = nullptr;
+  mutable bison::field* row_buttons_field_ = nullptr;
   mutable std::optional<bool> was_open_;
   mutable std::optional<bool> seen_open_;
   mutable bool was_selected_ = false;

@@ -2005,7 +2005,43 @@ void render_tree_node(imgui_renderer& r, const ui_element& node0, const context&
   ImTextureID icon_tex = load_icon_texture(r, s, icon);
   if (icon_tex)
     flags |= ImGuiTreeNodeFlags_SpanAvailWidth;
-  bool is_open = ImGui::TreeNodeEx(icon_tex ? "##node" : label.c_str(), flags);
+  // row_buttons: Button children right-aligned on this row. They overlap
+  // the node's row: AllowOverlap lets them take the hover (and the click)
+  // instead of the node, and the label is drawn by hand, clipped before them.
+  const bool row_buttons = node.row_buttons(false);
+  std::vector<const ui_element*> buttons;
+  if (row_buttons) {
+    flags |= ImGuiTreeNodeFlags_SpanAvailWidth;
+    node.for_each_child_ordered([&](bison::key_t, ui_element& child) {
+      if (child.class_key() == "Button"_key)
+        buttons.push_back(&child);
+    });
+  }
+  const bool manual_label = icon_tex || !buttons.empty();
+  // The item flag (not just ImGuiTreeNodeFlags_AllowOverlap, which reaches
+  // only the node's own button behavior) also makes IsItemHovered()/
+  // IsItemClicked() below false while a row button is hovered.
+  if (!buttons.empty())
+    ImGui::SetNextItemAllowOverlap();
+  bool is_open = ImGui::TreeNodeEx(manual_label ? "##node" : label.c_str(), flags);
+  const ImVec2 row_min = ImGui::GetItemRectMin();
+  const ImVec2 row_max = ImGui::GetItemRectMax();
+  // Each row button is as tall as the row: square when icon-only, else as
+  // wide as its icon and label with that same padding.
+  const float button_size = row_max.y - row_min.y;
+  const float button_pad = std::max(0.0f, (button_size - ImGui::GetFontSize()) * 0.5f);
+  const float button_gap = ImGui::GetStyle().ItemInnerSpacing.x * 0.5f;
+  std::vector<float> button_widths;
+  float buttons_x = row_max.x + button_gap;
+  for (const ui_element* button : buttons) {
+    const auto& b = static_cast<const ui_button&>(*button);
+    const float text_w = ImGui::CalcTextSize(access_key_of(b.label_ref()).text, nullptr, true).x;
+    float w = button_size;
+    if (text_w > 0.0f)
+      w = text_w + button_pad * 2.0f + (b.icon_ref().empty() ? 0.0f : ImGui::GetFontSize() + ImGui::GetStyle().ItemInnerSpacing.x);
+    button_widths.push_back(w);
+    buttons_x -= w + button_gap;
+  }
 
   {
     // Modifiers are captured now: the event is delivered later, when
@@ -2057,19 +2093,45 @@ void render_tree_node(imgui_renderer& r, const ui_element& node0, const context&
   }
 
   // After every query on the node item above: these become the last item.
-  if (icon_tex) {
-    float line = ImGui::GetTextLineHeight();
+  if (manual_label) {
     ImGui::SameLine(0.0f, 0.0f);
-    ImGui::ImageWithBg(
-        icon_tex, ImVec2(line, line), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0),
-        ImGui::GetStyleColorVec4(ImGuiCol_Text));
-    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+    if (icon_tex) {
+      float line = ImGui::GetTextLineHeight();
+      ImGui::ImageWithBg(
+          icon_tex, ImVec2(line, line), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0),
+          ImGui::GetStyleColorVec4(ImGuiCol_Text));
+      ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+    }
+    const bool clip = !buttons.empty();
+    if (clip)
+      ImGui::PushClipRect(row_min, ImVec2(buttons_x - button_gap, row_max.y), true);
     ImGui::TextUnformatted(label.c_str());
+    if (clip)
+      ImGui::PopClipRect();
   }
+
+  // Row buttons: square at the row's height with the icon centered,
+  // transparent unless checked/hovered.
+  if (!buttons.empty()) {
+    float x = buttons_x;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(button_pad, button_pad));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    for (size_t i = 0; i < buttons.size(); ++i) {
+      ImGui::SameLine();
+      ImGui::SetCursorScreenPos(ImVec2(x, row_min.y));
+      r.render_node(*buttons[i], s);
+      x += button_widths[i] + button_gap;
+    }
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+  }
+  auto is_row_button = [&](const ui_element& child) {
+    return row_buttons && child.class_key() == "Button"_key;
+  };
 
   if (is_open && !leaf) {
     node.for_each_child_ordered([&](bison::key_t, ui_element& child) {
-      if (child.class_key() != "ContextMenu"_key)
+      if (child.class_key() != "ContextMenu"_key && !is_row_button(child))
         r.render_node(child, s);
     });
     ImGui::TreePop();

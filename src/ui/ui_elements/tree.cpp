@@ -74,14 +74,27 @@ void register_tree() {
                               "directory; absolute paths are rejected unless the server has enabled "
                               "allow_absolute_paths, and a path escaping the sandbox draws no icon."),
             attr<Category>("Content")});
+    proto->addField(
+        "row_buttons"_rkey,
+        field{
+            false,
+            attr<DisplayName>("Row Buttons"),
+            attr<Description>("When true, Button children are drawn as compact buttons right-aligned "
+                              "at the end of the node's own row (in child order), not as sub-tree "
+                              "content -- e.g. per-row visibility/lock toggles of a scene tree. They "
+                              "stay visible while the node is collapsed and emit their own 'clicked'; "
+                              "a click on one does not select the node. Give icon-only buttons a "
+                              "'tooltip'."),
+            attr<Category>("Behavior")});
     (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("TreeNode"));
     (*proto)[dynamic::CLASS].addAttribute(
         attr<Description>("A collapsible tree node with an arrow. "
                           "Emits 'toggled' with {open: bool} when the user expands or collapses it, "
                           "'clicked' with {ctrl, shift} when it is clicked without toggling, and "
                           "'activated' with {ctrl, shift} on a double click. drag_type/drop_type "
-                          "and tooltip attach to the node row itself, and a ContextMenu child opens "
-                          "on a right click of the row."));
+                          "and tooltip attach to the node row itself, a ContextMenu child opens "
+                          "on a right click of the row, and with 'row_buttons' its Button children "
+                          "sit at the right end of the row."));
     dynamic::addClass(
         "wish"_key, std::move(proto), "Element"_key, dynamic::make_factory<ui_tree_node>("wish"_key, "TreeNode"_key));
   }

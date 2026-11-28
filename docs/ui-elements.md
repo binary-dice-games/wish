@@ -768,6 +768,7 @@ A collapsible node with an expand arrow.
 | `icon` | `string` | `""` | Image drawn between the arrow and the label, at text height and tinted to the text color (e.g. `"res/icons/folder.png"`). Sandboxed like `Image.src`: relative to the session resource directory. |
 | `open_on_arrow` | `bool` | `false` | Only the arrow (or a double click) toggles the node, so a click on the label just emits `clicked`; the node also spans the available width. Use it for trees whose nodes are selectable (e.g. a folder tree). |
 | `double_click_toggles` | `bool` | `true` | With `open_on_arrow`, whether a double click on the label also toggles the node. Set `false` when a double click means something else (it always emits `activated`), e.g. a scene tree whose double click frames the object. |
+| `row_buttons` | `bool` | `false` | When `true`, `Button` children are drawn as compact buttons right-aligned at the end of the node's own row (in child order), not as sub-tree content. They stay visible while the node is collapsed, emit their own `clicked`, and a click on one does not select the node. Use icon-only buttons with a `tooltip` and `checked` for state, e.g. a scene tree's per-layer visibility/lock toggles. |
 
 **Events:**
 - `toggled` — `{ open: bool }`, when the user expands or collapses the node.

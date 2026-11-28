@@ -2856,6 +2856,69 @@ TEST_F(ImguiRendererTest, TreeNodeContextMenuChildOpensOnRowRightClickAndIsNotCo
   EXPECT_EQ(r.by_label.count("Rename"), 1u) << "right-clicking the row opens the menu";
 }
 
+// row_buttons: Button children sit at the right end of the node's own row,
+// in child order, stay there while collapsed, and are never sub-tree content.
+TEST_F(ImguiRendererTest, TreeNodeRowButtonsSitAtTheRowEndAndAreNotContent) {
+  auto map = bdg::wish::import_json(
+      R"({"type":"TreeNode","label":"Node","open":true,"open_on_arrow":true,"row_buttons":true,"children":{
+            "eye":{"type":"Button","label":"Eye","order":1},
+            "lock":{"type":"Button","label":"Lock","order":2},
+            "child":{"type":"TreeNode","label":"Child","leaf":true,"order":3}}})");
+  labeled_rect_capturing_renderer r;
+  tree_mouse_driver d{r, *map[""], *sess_, [&](const std::function<void()>& fn) { in_window(fn); }};
+  d.frame();
+  ASSERT_EQ(r.by_label.count("Node"), 1u);
+  ASSERT_EQ(r.by_label.count("Eye"), 1u);
+  ASSERT_EQ(r.by_label.count("Lock"), 1u);
+  ASSERT_EQ(r.by_label.count("Child"), 1u);
+  const auto node = r.by_label["Node"];
+  const auto eye = r.by_label["Eye"];
+  const auto lock = r.by_label["Lock"];
+  EXPECT_FLOAT_EQ(eye.first.y, node.first.y) << "on the node's own row";
+  EXPECT_FLOAT_EQ(lock.first.y, node.first.y);
+  EXPECT_LE(eye.second.x, lock.first.x) << "in child order, left to right";
+  EXPECT_NEAR(lock.second.x, node.second.x, 1.0f) << "right-aligned to the row's end";
+  EXPECT_LE(eye.second.y - eye.first.y, node.second.y - node.first.y + 0.5f) << "no taller than the row";
+  // (An open node's rect spans its children, so compare with the button row.)
+  EXPECT_GT(r.by_label["Child"].first.y, eye.second.y - 0.5f) << "the child row stays below";
+
+  // Clicking a row button clicks the button, not the node.
+  sess_->pending_events.clear();
+  (*map["lock"])["__wish_id"_key] = bdg::bison::key_t{91u};
+  (*map[""])["__wish_id"_key] = bdg::bison::key_t{92u};
+  d.click(ImVec2{(lock.first.x + lock.second.x) * 0.5f, (lock.first.y + lock.second.y) * 0.5f});
+  d.frame();
+  size_t button_clicks = 0;
+  size_t node_clicks = 0;
+  for (auto& ev : sess_->pending_events) {
+    if (ev.event_name == "clicked"_key && ev.id.id == 91u)
+      ++button_clicks;
+    if (ev.event_name == "clicked"_key && ev.id.id == 92u)
+      ++node_clicks;
+  }
+  EXPECT_EQ(button_clicks, 1u);
+  EXPECT_EQ(node_clicks, 0u);
+
+  // Collapsed: the row buttons are still drawn, the child is not.
+  (*map[""])["open"_key] = false;
+  r.by_label.clear();
+  d.frame();
+  d.frame();
+  EXPECT_EQ(r.by_label.count("Lock"), 1u);
+  EXPECT_EQ(r.by_label.count("Child"), 0u);
+}
+
+TEST_F(ImguiRendererTest, TreeNodeWithoutRowButtonsDrawsButtonChildrenAsContent) {
+  auto map = bdg::wish::import_json(
+      R"({"type":"TreeNode","label":"Node","open":true,"children":{"b":{"type":"Button","label":"Inside"}}})");
+  labeled_rect_capturing_renderer r;
+  r.begin_frame();
+  in_window([&] { r.render_node(*map[""], *sess_); });
+  r.end_frame();
+  ASSERT_EQ(r.by_label.count("Inside"), 1u);
+  EXPECT_GT(r.by_label["Inside"].first.y, r.by_label["Node"].first.y) << "below the row, as content";
+}
+
 TEST_F(ImguiRendererTest, CollapsingHeaderContextMenuIsNotContentAndOpensOnRightClick) {
   auto map = bdg::wish::import_json(
       R"({"type":"CollapsingHeader","label":"Section","open":true,"menu_button":true,"children":{

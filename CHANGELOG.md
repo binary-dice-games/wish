@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   field's name, append to its tooltip and add a per-row right-click menu;
   `handle_menu_clicked()` resolves a menu click to (field, action).
 - `server::set_max_fps()` sets the render rate cap (default 60 fps).
+- `TreeNode.row_buttons`: `Button` children are drawn right-aligned on the
+  node's own row (e.g. per-row visibility/lock toggles).
 
 ### Fixed
 
