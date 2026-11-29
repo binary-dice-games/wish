@@ -283,8 +283,11 @@ void object_inspector::set_target(context& s, dynamic_ptr target) {
           int32_t selected = 0;
           const auto& entries = e->entries();
           for (size_t i = 0; i < entries.size(); ++i) {
+            // Newline-separated, no trailing '\n' (it would add an empty
+            // option, which ImGui rejects).
+            if (i != 0)
+              items += '\n';
             items += entries[i].first;
-            items += '\n';
             if (entries[i].second == current)
               selected = static_cast<int32_t>(i);
           }
@@ -377,8 +380,9 @@ void object_inspector::set_target(context& s, dynamic_ptr target) {
         std::string current_name;
         int32_t selected = 0;
         for (size_t i = 0; i < entries.size(); ++i) {
+          if (i != 0)
+            items += '\n'; // no trailing '\n': it adds an empty option
           items += entries[i].first;
-          items += '\n';
           if (key_t{entries[i].first}.id == current.id) {
             selected = static_cast<int32_t>(i);
             current_name = entries[i].first;

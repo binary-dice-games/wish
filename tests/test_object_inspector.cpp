@@ -43,6 +43,8 @@ void ensure_target_class_registered() {
   proto->addField("direction"_key, field{int32_t{0}, attr<DisplayName>("Direction"), attr<Enum>(direction_enum())});
   proto->addField("perms"_key, field{int32_t{0}, attr<DisplayName>("Perms"), attr<EnumFlags>(perms_flags())});
   proto->addField(
+      "heading"_key, field{bison::key_t{"North"}, attr<DisplayName>("Heading"), attr<Enum>(direction_enum())});
+  proto->addField(
       "speed"_key, field{0.0f, attr<DisplayName>("Speed"), attr<Range>(0.0, 100.0), attr<Description>("m/s.")});
   proto->addField("name"_key, field{std::string{"a"}, attr<DisplayName>("Name")});
   proto->addField("notes"_key, field{std::string{}, attr<DisplayName>("Notes"), attr<Multiline>(6)});
@@ -149,8 +151,8 @@ TEST_F(ObjectInspectorTest, ConstructWithTargetBuildsOneRowPerVisibleField) {
         path.find(".name") == std::string::npos)
       ++row_count;
   }
-  // 13 fields declared minus "secret" (Hidden) = 12 visible rows.
-  EXPECT_EQ(row_count, 14);
+  // 14 fields declared minus "secret" (Hidden) = 13 visible rows.
+  EXPECT_EQ(row_count, 15);
 }
 
 // ── Field -> widget dispatch table ───────────────────────────────────────────
@@ -230,6 +232,18 @@ TEST_F(ObjectInspectorDispatchTest, EnumIntFieldGetsCombo) {
   ASSERT_NE(items, nullptr);
   EXPECT_NE(items->find("North"), std::string::npos);
   EXPECT_NE(items->find("East"), std::string::npos);
+  // A trailing newline would add an empty option, which ImGui rejects.
+  EXPECT_EQ(*items, "North\nEast\nSouth");
+}
+
+TEST_F(ObjectInspectorDispatchTest, EnumKeyFieldGetsComboWithoutTrailingNewline) {
+  auto w = find_value_widget("Heading");
+  ASSERT_TRUE(w);
+  EXPECT_EQ(w->as<bison::key_t>(dynamic::CLASS), "Combo"_key);
+  auto* items = w->findField<std::string>("items"_key);
+  ASSERT_NE(items, nullptr);
+  EXPECT_EQ(*items, "North\nEast\nSouth");
+  EXPECT_EQ(w->as<int32_t>("value"_key), 0);
 }
 
 TEST_F(ObjectInspectorDispatchTest, EnumFlagsIntFieldGetsInputTextWithFlagText) {
@@ -439,6 +453,22 @@ TEST_F(ObjectInspectorDispatchTest, HandleChangedOnEnumFieldCommitsSelectedNameA
   EXPECT_EQ(edit->new_value.as<std::string>("direction"_key), "East");
 }
 
+TEST_F(ObjectInspectorDispatchTest, HandleChangedOnEnumKeyFieldCommitsKeyOfSelectedName) {
+  auto w = find_value_widget("Heading");
+  ASSERT_TRUE(w);
+  auto* oi = find_inspector();
+  ASSERT_NE(oi, nullptr);
+
+  dynamic payload;
+  payload["value"_key] = int32_t{2};
+  payload["text"_key] = std::string{"South"};
+
+  auto edit = oi->handle_changed(w->as<bison::key_t>("__wish_id"_key), payload);
+  ASSERT_TRUE(edit.has_value());
+  EXPECT_EQ(edit->field_name, "heading"_key);
+  EXPECT_EQ(edit->new_value.as<bison::key_t>("heading"_key), "South"_key);
+}
+
 TEST_F(ObjectInspectorDispatchTest, HandleChangedUnknownWidgetIdReturnsNullopt) {
   auto* oi = find_inspector();
   ASSERT_NE(oi, nullptr);
@@ -524,7 +554,7 @@ TEST_F(ObjectInspectorTest, SetTargetMethodRebuildsRows) {
         path.find(".name") == std::string::npos)
       ++row_count_after;
   }
-  EXPECT_EQ(row_count_after, 14);
+  EXPECT_EQ(row_count_after, 15);
 }
 
 // ── Per-field decorator (set_field_decorator / handle_menu_clicked) ──────────
