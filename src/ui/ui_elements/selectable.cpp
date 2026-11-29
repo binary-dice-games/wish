@@ -36,29 +36,6 @@ void register_selectable() {
                             "(a list row: e.g. an Image badge and a Label); use leaf children."),
           attr<Category>("Appearance")});
   proto->addField(
-      "background_color"_rkey,
-      field{
-          std::string{},
-          attr<DisplayName>("Background Color"),
-          attr<Description>("Optional \"#RRGGBBAA\"/\"#RRGGBB\" fill drawn behind the item every frame "
-                            "(rounded by rounding), under the hover/selected highlight -- e.g. to mark "
-                            "some rows of a list. Empty (the default) draws no background."),
-          attr<Category>("Appearance")});
-  proto->addField(
-      "background_color_light"_rkey,
-      field{
-          std::string{},
-          attr<DisplayName>("Background Color (Light Theme)"),
-          attr<Description>("Same as background_color, used instead while the active theme is light."),
-          attr<Category>("Appearance")});
-  proto->addField(
-      "background_color_dark"_rkey,
-      field{
-          std::string{},
-          attr<DisplayName>("Background Color (Dark Theme)"),
-          attr<Description>("Same as background_color, used instead while the active theme is dark."),
-          attr<Category>("Appearance")});
-  proto->addField(
       "width"_rkey,
       field{
           float{0.0f},

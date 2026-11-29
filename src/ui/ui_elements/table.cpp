@@ -251,6 +251,29 @@ void register_table() {
                               "is part of the current selection in a file list -- the owner sets "
                               "this per row, so multiple rows may be highlighted at once."),
             attr<Category>("Behavior")});
+    proto->addField(
+        "background_color"_rkey,
+        field{
+            std::string{},
+            attr<DisplayName>("Background Color"),
+            attr<Description>("Optional \"#RRGGBBAA\"/\"#RRGGBB\" fill for the whole row, drawn over the "
+                              "table's alternating RowBg and under the selected/hover highlight -- e.g. to "
+                              "mark some rows of a list. Empty (the default) draws no fill."),
+            attr<Category>("Appearance")});
+    proto->addField(
+        "background_color_light"_rkey,
+        field{
+            std::string{},
+            attr<DisplayName>("Background Color (Light Theme)"),
+            attr<Description>("Same as background_color, used instead while the active theme is light."),
+            attr<Category>("Appearance")});
+    proto->addField(
+        "background_color_dark"_rkey,
+        field{
+            std::string{},
+            attr<DisplayName>("Background Color (Dark Theme)"),
+            attr<Description>("Same as background_color, used instead while the active theme is dark."),
+            attr<Category>("Appearance")});
     (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("TableRow"));
     (*proto)[dynamic::CLASS].addAttribute(
         attr<Description>("A row inside a Table. Each child element occupies one column cell "
