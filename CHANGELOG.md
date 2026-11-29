@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ObjectInspector`: a `key_t` field with an `Enum` attribute is edited as a `Combo` of the entry names.
 - `ObjectInspector`: `set_field_decorator()` lets the owning app color a
   field's name, append to its tooltip and add a per-row right-click menu;
   `handle_menu_clicked()` resolves a menu click to (field, action).
