@@ -566,6 +566,31 @@ TEST_F(ImguiRendererTest, SelectableEmitsChangedWithCorrectPayload) {
   EXPECT_TRUE(last_selected);
 }
 
+// background_color paints the item's rectangle; without it nothing is drawn
+// in that color.
+TEST_F(ImguiRendererTest, SelectableBackgroundColorFillsTheRow) {
+  const ImU32 band = IM_COL32(0xFF, 0x00, 0x00, 0x80);
+  auto count_band_vertices = [&](const char* json) {
+    auto map = bdg::wish::import_json(json);
+    size_t hits = 0;
+    renderer_->begin_frame();
+    in_window([&] {
+      renderer_->render_node(*map[""], *sess_);
+      for (const ImDrawVert& v : ImGui::GetWindowDrawList()->VtxBuffer)
+        hits += v.col == band ? 1 : 0;
+    });
+    renderer_->end_frame();
+    return hits;
+  };
+  EXPECT_GT(count_band_vertices(
+                R"({"type":"Selectable","label":"Row","height":24,"background_color":"#FF000080"})"),
+            0u);
+  EXPECT_GT(count_band_vertices(R"({"type":"Selectable","label":"Row","height":24,"rounding":4,)"
+                                R"("background_color":"#FF000080"})"),
+            0u);
+  EXPECT_EQ(count_band_vertices(R"({"type":"Selectable","label":"Row","height":24})"), 0u);
+}
+
 // A rounded Selectable (a sidebar row: badge Image + Label children laid out
 // as a row) inside a VerticalLayout still gets clicked by real mouse input
 // -- the row's children must not swallow the click.

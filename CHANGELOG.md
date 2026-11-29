@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `server::set_max_fps()` sets the render rate cap (default 60 fps).
 - `TreeNode.row_buttons`: `Button` children are drawn right-aligned on the
   node's own row (e.g. per-row visibility/lock toggles).
+- `Selectable.background_color` (+ `_light`/`_dark`): an optional fill
+  behind the item, e.g. to mark some rows of a list.
 
 ### Fixed
 

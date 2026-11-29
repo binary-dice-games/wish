@@ -2332,6 +2332,17 @@ void render_selectable(imgui_renderer& r, const ui_element& node0, const context
   const float rounding = node.get_as<float>("rounding"_key, 0.0f);
   ImGuiSelectableFlags flags = has_children && rounding <= 0.0f ? ImGuiSelectableFlags_AllowOverlap : 0;
   ImVec2 top_left = ImGui::GetCursorScreenPos();
+  // "background_color": a fill behind the item (e.g. a marked list row),
+  // drawn first so the hover/selected highlight and the label stay on top.
+  // Same size rule as the rounded highlight below.
+  const std::string background =
+      get_theme_color(node0, s, "background_color"_key, "background_color_light"_key, "background_color_dark"_key);
+  if (!background.empty()) {
+    const ImVec2 box_size(w > 0.0f ? w : ImGui::GetContentRegionAvail().x, h > 0.0f ? h : ImGui::GetTextLineHeight());
+    ImGui::GetWindowDrawList()->AddRectFilled(top_left, ImVec2(top_left.x + box_size.x, top_left.y + box_size.y),
+                                              ImGui::ColorConvertFloat4ToU32(parse_hex_color(background)),
+                                              std::max(rounding, 0.0f));
+  }
   // "rounding": draw the highlight ourselves as a rounded rectangle before
   // the Selectable (ImGui's own highlight is square, and drawing first keeps
   // the label and any overlay children on top without splitting channels,
