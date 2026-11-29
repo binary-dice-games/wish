@@ -283,8 +283,11 @@ void object_inspector::set_target(context& s, dynamic_ptr target) {
           int32_t selected = 0;
           const auto& entries = e->entries();
           for (size_t i = 0; i < entries.size(); ++i) {
+            // Newline-separated, no trailing '\n' (it would add an empty
+            // option, which ImGui rejects).
+            if (i != 0)
+              items += '\n';
             items += entries[i].first;
-            items += '\n';
             if (entries[i].second == current)
               selected = static_cast<int32_t>(i);
           }
@@ -365,6 +368,36 @@ void object_inspector::set_target(context& s, dynamic_ptr target) {
           value_widget = stamp(s, "InputText"_key, row_path + ".value");
           value_widget["label"_key] = std::string{};
           value_widget["value"_key] = floats_to_text(live.get_as<std::vector<float>>());
+          value_widget["width"_key] = -1.0f;
+        }
+      } else if (proto_field.is<key_t>() && proto_field.findAttribute<Enum>()) {
+        // A key field with an Enum attribute: the entry names are the allowed
+        // keys (the table's values are unused). Shown as a Combo when
+        // editable, else as the entry's name.
+        const auto& entries = proto_field.findAttribute<Enum>()->entries();
+        const key_t current = live.as<key_t>();
+        std::string items;
+        std::string current_name;
+        int32_t selected = 0;
+        for (size_t i = 0; i < entries.size(); ++i) {
+          if (i != 0)
+            items += '\n'; // no trailing '\n': it adds an empty option
+          items += entries[i].first;
+          if (key_t{entries[i].first}.id == current.id) {
+            selected = static_cast<int32_t>(i);
+            current_name = entries[i].first;
+          }
+        }
+        if (read_only) {
+          editable = false;
+          value_widget = stamp(s, "Label"_key, row_path + ".value");
+          value_widget["text"_key] =
+              current_name.empty() ? "#" + std::to_string(current.id) : current_name;
+        } else {
+          value_widget = stamp(s, "Combo"_key, row_path + ".value");
+          value_widget["label"_key] = std::string{};
+          value_widget["items"_key] = items;
+          value_widget["value"_key] = selected;
           value_widget["width"_key] = -1.0f;
         }
       } else if (proto_field.is<dynamic_ptr>()) {
@@ -484,6 +517,9 @@ std::optional<object_inspector::field_edit> object_inspector::handle_changed(
     std::string text = payload.findField("text"_key) != nullptr ? payload.as<std::string>("text"_key)
                                                                   : payload.as<std::string>("value"_key);
     new_value[field_name] = text;
+  } else if (current.is<key_t>() && current.findAttribute<Enum>()) {
+    // Combo reports {value: index, text: name}; the key is the name's hash.
+    new_value[field_name] = key_t{payload.as<std::string>("text"_key)};
   } else if (current.is<bool>()) {
     new_value[field_name] = payload.as<bool>("value"_key);
   } else if (current.is<int32_t>()) {
