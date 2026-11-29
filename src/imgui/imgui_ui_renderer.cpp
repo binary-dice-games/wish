@@ -3082,6 +3082,12 @@ void render_table(imgui_renderer& r, const ui_element& node0, const context& s) 
         int32_t row_flags = child.flags(0);
         float min_h = child.min_height(0.0f);
         ImGui::TableNextRow(ImGuiTableRowFlags(row_flags), min_h);
+        // "background_color": RowBg1 sits over the alternating RowBg0 stripe
+        // and under the selection/hover highlight drawn below.
+        const std::string row_bg =
+            get_theme_color(child, s, "background_color"_key, "background_color_light"_key, "background_color_dark"_key);
+        if (!row_bg.empty())
+          ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::ColorConvertFloat4ToU32(parse_hex_color(row_bg)));
         ImGui::TableSetColumnIndex(0);
 
         // Invisible selectable spanning all columns acts as the row hit-test.

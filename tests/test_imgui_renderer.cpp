@@ -529,6 +529,30 @@ TEST_F(ImguiRendererTest, CheckboxEmitsChangedWithCorrectPayload) {
   EXPECT_TRUE(last_value);
 }
 
+// ── TableRow: background_color ───────────────────────────────────────────────
+
+// background_color fills the row; a row without it draws nothing in that
+// color.
+TEST_F(ImguiRendererTest, TableRowBackgroundColorFillsTheRow) {
+  const ImU32 band = IM_COL32(0xFF, 0x00, 0x00, 0x80);
+  auto count_band_vertices = [&](const char* row_fields) {
+    auto map = bdg::wish::import_json(std::string{R"({"type":"Table","id":"##t","columns":1,"children":{
+        "c0":{"type":"TableColumn","label":"A"},
+        "r0":{"type":"TableRow",)"} + row_fields + R"("children":{"l":{"type":"Label","text":"Row"}}}}})");
+    size_t hits = 0;
+    renderer_->begin_frame();
+    in_window([&] {
+      renderer_->render_node(*map[""], *sess_);
+      for (const ImDrawVert& v : ImGui::GetWindowDrawList()->VtxBuffer)
+        hits += v.col == band ? 1 : 0;
+    });
+    renderer_->end_frame();
+    return hits;
+  };
+  EXPECT_GT(count_band_vertices(R"("background_color":"#FF000080",)"), 0u);
+  EXPECT_EQ(count_band_vertices(""), 0u);
+}
+
 // ── Selectable: plain click, and children-overlay support ───────────────────
 
 TEST_F(ImguiRendererTest, SelectableEmitsChangedWithCorrectPayload) {
