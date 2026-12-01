@@ -34,6 +34,14 @@ void register_button() {
                             "icon."),
           attr<Category>("Content")});
   proto->addField(
+      "icon_size"_rkey,
+      field{
+          0.0f,
+          attr<DisplayName>("Icon Size"),
+          attr<Description>("Edge length in pixels the icon is drawn at; 0 uses the text line height. "
+                            "For thumbnail buttons whose picture should fill the button."),
+          attr<Category>("Appearance")});
+  proto->addField(
       "icon_color"_rkey,
       field{
           std::string{},

@@ -18,9 +18,10 @@
 
 namespace bdg::wish {
 
-bool icon_button(const char* label, ImTextureID icon, const ImVec4& tint, const ImVec2& size, ImVec2* text_pos) {
+bool icon_button(const char* label, ImTextureID icon, const ImVec4& tint, const ImVec2& size, ImVec2* text_pos,
+    float icon_size) {
   const ImGuiStyle& style = ImGui::GetStyle();
-  const float icon_px = ImGui::GetTextLineHeight();
+  const float icon_px = icon_size > 0.0f ? icon_size : ImGui::GetTextLineHeight();
   const char* label_end = ImGui::FindRenderedTextEnd(label);
   const ImVec2 text_size = ImGui::CalcTextSize(label, label_end, false);
   const bool has_text = label != label_end;

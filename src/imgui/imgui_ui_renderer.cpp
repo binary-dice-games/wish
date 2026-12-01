@@ -810,7 +810,8 @@ void render_button(imgui_renderer& r, const ui_element& node0, const context& s)
         icon,
         color.empty() ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : parse_hex_color(color),
         size,
-        &text_pos);
+        &text_pos,
+        node.get_as<float>("icon_size"_key, 0.0f));
     draw_access_key_underline(text_pos, label);
   } else {
     clicked = ImGui::Button(label.text, size);
@@ -923,6 +924,13 @@ void render_slider_float(imgui_renderer&, const ui_element& node0, const context
     payload["value"_key] = val;
     enqueue_event(s, node.wish_id(), "changed"_key, std::move(payload));
   }
+  // Released after a drag/edit: one "committed" event, so a handler can do its
+  // expensive work once instead of on every changed tick.
+  if (ImGui::IsItemDeactivatedAfterEdit()) {
+    dynamic payload;
+    payload["value"_key] = val;
+    enqueue_event(s, node.wish_id(), "committed"_key, std::move(payload));
+  }
 }
 
 void render_slider_int(imgui_renderer&, const ui_element& node0, const context& s) {
@@ -943,6 +951,13 @@ void render_slider_int(imgui_renderer&, const ui_element& node0, const context& 
     dynamic payload;
     payload["value"_key] = val;
     enqueue_event(s, node.wish_id(), "changed"_key, std::move(payload));
+  }
+  // Released after a drag/edit: one "committed" event, so a handler can do its
+  // expensive work once instead of on every changed tick.
+  if (ImGui::IsItemDeactivatedAfterEdit()) {
+    dynamic payload;
+    payload["value"_key] = val;
+    enqueue_event(s, node.wish_id(), "committed"_key, std::move(payload));
   }
 }
 
@@ -1050,6 +1065,12 @@ void render_color_edit(imgui_renderer&, const ui_element& node0, const context& 
     dynamic payload;
     payload["value"_key] = new_val;
     enqueue_event(s, node.wish_id(), "changed"_key, std::move(payload));
+  }
+  if (ImGui::IsItemDeactivatedAfterEdit()) {
+    std::vector<float> done(comps.begin(), comps.begin() + (use_alpha ? 4 : 3));
+    dynamic payload;
+    payload["value"_key] = std::move(done);
+    enqueue_event(s, node.wish_id(), "committed"_key, std::move(payload));
   }
 }
 

@@ -28,7 +28,7 @@ bool icon_button(
     ImTextureID icon,
     const ImVec4& tint,
     const ImVec2& size = ImVec2(0, 0),
-    ImVec2* text_pos = nullptr);
+    ImVec2* text_pos = nullptr, float icon_size = 0.0f);
 
 /// @brief `ImGui::MenuItem()` with @p icon drawn in the popup's icon column.
 ///
