@@ -918,15 +918,17 @@ void render_slider_float(imgui_renderer&, const ui_element& node0, const context
   set_next_access_key(ak);
   const bool changed = ImGui::SliderFloat(ak.text, &val, vmin, vmax, fmt.c_str());
   underline_trailing_label(ak);
-  if (changed) {
+  if (changed)
     const_cast<ui_element&>(node0)["value"_key] = val;
+  const bool done = ImGui::IsItemDeactivatedAfterEdit();
+  if (node.get_as<bool>("live"_key, true) ? changed : done) {
     dynamic payload;
     payload["value"_key] = val;
     enqueue_event(s, node.wish_id(), "changed"_key, std::move(payload));
   }
   // Released after a drag/edit: one "committed" event, so a handler can do its
   // expensive work once instead of on every changed tick.
-  if (ImGui::IsItemDeactivatedAfterEdit()) {
+  if (done) {
     dynamic payload;
     payload["value"_key] = val;
     enqueue_event(s, node.wish_id(), "committed"_key, std::move(payload));
@@ -946,15 +948,17 @@ void render_slider_int(imgui_renderer&, const ui_element& node0, const context& 
   set_next_access_key(ak);
   const bool changed = ImGui::SliderInt(ak.text, &val, vmin, vmax);
   underline_trailing_label(ak);
-  if (changed) {
+  if (changed)
     const_cast<ui_element&>(node0)["value"_key] = val;
+  const bool done = ImGui::IsItemDeactivatedAfterEdit();
+  if (node.get_as<bool>("live"_key, true) ? changed : done) {
     dynamic payload;
     payload["value"_key] = val;
     enqueue_event(s, node.wish_id(), "changed"_key, std::move(payload));
   }
   // Released after a drag/edit: one "committed" event, so a handler can do its
   // expensive work once instead of on every changed tick.
-  if (ImGui::IsItemDeactivatedAfterEdit()) {
+  if (done) {
     dynamic payload;
     payload["value"_key] = val;
     enqueue_event(s, node.wish_id(), "committed"_key, std::move(payload));
@@ -1032,6 +1036,7 @@ void render_color_edit(imgui_renderer&, const ui_element& node0, const context& 
 
   const access_key_label ak = access_key_of(label);
   bool changed = false;
+  bool done = false;
   if ((flags & ImGuiColorEditFlags_NoInputs) && width != 0.0f) {
     // A swatch as wide as `width` (ImGui's own NoInputs swatch is a fixed
     // frame-height square) that opens the picker on click -- the
@@ -1049,6 +1054,7 @@ void render_color_edit(imgui_renderer&, const ui_element& node0, const context& 
       const ImGuiColorEditFlags picker_flags = ImGuiColorEditFlags(flags) & ~ImGuiColorEditFlags_NoInputs;
       changed = use_alpha ? ImGui::ColorPicker4("##p", comps.data(), picker_flags)
                           : ImGui::ColorPicker3("##p", comps.data(), picker_flags);
+      done = ImGui::IsItemDeactivatedAfterEdit();
       ImGui::EndPopup();
     }
     ImGui::PopID();
@@ -1056,20 +1062,24 @@ void render_color_edit(imgui_renderer&, const ui_element& node0, const context& 
     set_next_access_key(ak);
     changed = use_alpha ? ImGui::ColorEdit4(ak.text, comps.data(), ImGuiColorEditFlags(flags))
                         : ImGui::ColorEdit3(ak.text, comps.data(), ImGuiColorEditFlags(flags));
+    done = ImGui::IsItemDeactivatedAfterEdit();
     underline_trailing_label(ak);
   }
 
-  if (changed) {
+  const bool live = node.get_as<bool>("live"_key, true);
+  if (changed)
+    const_cast<ui_element&>(node0)["value"_key] =
+        std::vector<float>(comps.begin(), comps.begin() + (use_alpha ? 4 : 3));
+  if (live ? changed : done) {
     std::vector<float> new_val(comps.begin(), comps.begin() + (use_alpha ? 4 : 3));
-    const_cast<ui_element&>(node0)["value"_key] = new_val;
     dynamic payload;
     payload["value"_key] = new_val;
     enqueue_event(s, node.wish_id(), "changed"_key, std::move(payload));
   }
-  if (ImGui::IsItemDeactivatedAfterEdit()) {
-    std::vector<float> done(comps.begin(), comps.begin() + (use_alpha ? 4 : 3));
+  if (done) {
+    std::vector<float> final_value(comps.begin(), comps.begin() + (use_alpha ? 4 : 3));
     dynamic payload;
-    payload["value"_key] = std::move(done);
+    payload["value"_key] = std::move(final_value);
     enqueue_event(s, node.wish_id(), "committed"_key, std::move(payload));
   }
 }
@@ -2469,8 +2479,11 @@ void render_drag_float(imgui_renderer&, const ui_element& node0, const context& 
     ImGui::SetNextItemWidth(width);
   const bool changed = ImGui::DragFloat(ak.text, &v, speed, vmin, vmax, fmt.c_str());
   underline_trailing_label(ak);
-  if (changed) {
+  if (changed)
     const_cast<ui_element&>(node0)["value"_key] = v;
+  // By default "changed" waits for the edit to finish (see the "live" field).
+  const bool done = ImGui::IsItemDeactivatedAfterEdit();
+  if (node.get_as<bool>("live"_key, false) ? changed : done) {
     dynamic payload;
     payload["value"_key] = v;
     enqueue_event(s, node.wish_id(), "changed"_key, std::move(payload));
@@ -2618,8 +2631,11 @@ void render_drag_int(imgui_renderer&, const ui_element& node0, const context& s)
   set_next_access_key(ak);
   const bool changed = ImGui::DragInt(ak.text, &v, speed, vmin, vmax);
   underline_trailing_label(ak);
-  if (changed) {
+  if (changed)
     const_cast<ui_element&>(node0)["value"_key] = int32_t(v);
+  // By default "changed" waits for the edit to finish (see the "live" field).
+  const bool done = ImGui::IsItemDeactivatedAfterEdit();
+  if (node.get_as<bool>("live"_key, false) ? changed : done) {
     dynamic payload;
     payload["value"_key] = int32_t(v);
     enqueue_event(s, node.wish_id(), "changed"_key, std::move(payload));

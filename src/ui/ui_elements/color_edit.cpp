@@ -61,6 +61,13 @@ void register_color_edit() {
               {"InputRGB", 1 << 28},
               {"InputHSV", 1 << 29},
           })});
+    proto->addField(
+        "live"_rkey,
+        field{
+            true,
+            attr<DisplayName>("Live"),
+            attr<Description>("When true, 'changed' fires on every edit while dragging; when false only once the edit is committed."),
+            attr<Category>("Behavior")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Color Edit"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("A color swatch that opens a picker popup when clicked. "

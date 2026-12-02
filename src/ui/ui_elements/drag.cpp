@@ -55,6 +55,13 @@ void register_drag() {
             attr<DisplayName>("Format"),
             attr<Description>("printf-style display format."),
             attr<Category>("Display")});
+    proto->addField(
+        "live"_rkey,
+        field{
+            false,
+            attr<DisplayName>("Live"),
+            attr<Description>("When true, 'changed' fires on every edit while dragging; when false only once the edit is committed."),
+            attr<Category>("Behavior")});
     (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("DragFloat"));
     (*proto)[dynamic::CLASS].addAttribute(
         attr<Description>("A float value editor: click-and-drag to change, double-click to type. "
@@ -172,6 +179,13 @@ void register_drag() {
             int32_t{0},
             attr<DisplayName>("Max"),
             attr<Description>("Upper clamp. When min == max the value is unclamped."),
+            attr<Category>("Behavior")});
+    proto->addField(
+        "live"_rkey,
+        field{
+            false,
+            attr<DisplayName>("Live"),
+            attr<Description>("When true, 'changed' fires on every edit while dragging; when false only once the edit is committed."),
             attr<Category>("Behavior")});
     (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("DragInt"));
     (*proto)[dynamic::CLASS].addAttribute(

@@ -423,6 +423,14 @@ void object_inspector::set_target(context& s, dynamic_ptr target) {
         value_widget["text"_key] = text;
       }
 
+      if (editable) {
+        // One "changed" per edit gesture, not one per dragged pixel.
+        const key_t widget_class = value_widget->class_key();
+        if (widget_class == "DragFloat"_key || widget_class == "DragInt"_key || widget_class == "DragFloatN"_key ||
+            widget_class == "SliderInt"_key || widget_class == "SliderFloat"_key ||
+            widget_class == "ColorEdit"_key)
+          value_widget["live"_key] = false;
+      }
       if (editable)
         value_widgets_[wish_id_of(value_widget)] = rf.field_key;
       if (drop_target)

@@ -51,6 +51,13 @@ void register_slider() {
             attr<DisplayName>("Format"),
             attr<Description>("printf format string for the displayed value."),
             attr<Category>("Appearance")});
+    proto->addField(
+        "live"_rkey,
+        field{
+            true,
+            attr<DisplayName>("Live"),
+            attr<Description>("When true, 'changed' fires on every edit while dragging; when false only once the edit is committed."),
+            attr<Category>("Behavior")});
     (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Slider (Float)"));
     (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A float-valued slider control."));
     dynamic::addClass(
@@ -91,6 +98,13 @@ void register_slider() {
             attr<Description>("Maximum selectable value."),
             attr<Category>("Behavior"),
             attr<Step>(1)});
+    proto->addField(
+        "live"_rkey,
+        field{
+            true,
+            attr<DisplayName>("Live"),
+            attr<Description>("When true, 'changed' fires on every edit while dragging; when false only once the edit is committed."),
+            attr<Category>("Behavior")});
     (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Slider (Int)"));
     (*proto)[dynamic::CLASS].addAttribute(attr<Description>("An integer-valued slider control."));
     dynamic::addClass(
