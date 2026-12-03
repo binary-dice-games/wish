@@ -286,10 +286,32 @@ void server::render_loop() {
     renderer_->setup();
   while (running_.load(std::memory_order_acquire)) {
     render_iteration();
-    std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    sleep_until_next_iteration();
   }
   if (renderer_)
     renderer_->teardown();
+}
+
+bool server::slot_due(const frame_pacer& pacer, frame_pacer::clock::time_point now,
+    frame_pacer::clock::duration period) const noexcept {
+  // The host's callback sets the pace in run_frame() mode.
+  if (external_render_loop_)
+    return pacer.spaced(now, period - std::chrono::milliseconds{1});
+  return pacer.due(now);
+}
+
+void server::sleep_until_next_iteration() {
+  static constexpr std::chrono::milliseconds kPollInterval{5};
+  bool pending = pending_render_;
+  if (!pending) {
+    auto lp = session_contexts().rlock();
+    for (const auto& [id, sp] : *lp)
+      pending = pending || context_rlock{*sp}->dirty.load(std::memory_order_acquire) > 0;
+  }
+  // Wake exactly when a wanted frame is due; a fixed sleep would overshoot
+  // the frame period. render_pacer_ is idle without a renderer.
+  std::this_thread::sleep_until(
+      render_pacer_.wake_time(frame_pacer::clock::now(), kPollInterval, renderer_ && pending));
 }
 
 void server::render_iteration() {
@@ -319,10 +341,12 @@ void server::render_iteration() {
       // doc comment. This is what lets render_on_demand() skip drawing
       // without also pausing whatever time-based state (e.g. genie's game
       // simulation) the app owns.
-      static constexpr std::chrono::milliseconds kMinTickInterval{16}; // ~60 Hz
-      auto now = std::chrono::steady_clock::now();
-      if (now - last_tick_time_ >= kMinTickInterval) {
-        last_tick_time_ = now;
+      // Ticks and frames are gated on the same `now` and time grid, so at
+      // 60 fps every frame follows exactly one tick.
+      static constexpr std::chrono::microseconds kTickPeriod{1000000 / 60};
+      const auto now = frame_pacer::clock::now();
+      if (slot_due(tick_pacer_, now, kTickPeriod)) {
+        tick_pacer_.advance(now, kTickPeriod);
         BISON_TRACE_SCOPE("tick");
         renderer_->tick(sessions_snapshot);
       }
@@ -376,9 +400,9 @@ void server::render_iteration() {
       // sleep_for ticks) can't drive full-tree ImGui rebuilds far above the
       // rate a display could even show. Sessions/input remain marked dirty,
       // so the deferred frame still happens as soon as the interval elapses.
-      const std::chrono::milliseconds kMinFrameInterval{
-          min_frame_interval_ms_.load(std::memory_order_relaxed)}; // set_max_fps()
-      if (needs_render && std::chrono::steady_clock::now() - last_render_time_ < kMinFrameInterval)
+      const std::chrono::microseconds frame_period{
+          min_frame_interval_us_.load(std::memory_order_relaxed)}; // set_max_fps()
+      if (needs_render && !slot_due(render_pacer_, now, frame_period))
         needs_render = false; // pending_render_ stays set; retried next tick
 
       // ImGui is immediate-mode: a session's windows only stay on screen if
@@ -389,7 +413,7 @@ void server::render_iteration() {
       if (needs_render && running_.load(std::memory_order_acquire)) {
         BISON_TRACE_SCOPE("render_frame");
         pending_render_ = false;
-        last_render_time_ = std::chrono::steady_clock::now();
+        render_pacer_.advance(now, frame_period);
         renderer_->begin_frame();
         renderer_->render_server_frame(sessions_snapshot);
 

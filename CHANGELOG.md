@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The render loop holds the target frame rate (60 fps ran at about 54 on Windows); frames and ticks are scheduled on a fixed time grid.
+
 ### Added
 
 - `ObjectInspector`: a `key_t` field with an `Enum` attribute is edited as a `Combo` of the entry names.

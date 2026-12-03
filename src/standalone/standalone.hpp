@@ -12,6 +12,7 @@
 #include <context/style_service.hpp>
 #include <i18n/translations.hpp>
 #include <server/renderer.hpp>
+#include <context/frame_pacer.hpp>
 #include "src/rmi/standalone/standalone.hpp"
 
 #include <atomic>
@@ -356,20 +357,18 @@ class standalone : public bison::rmi::standalone {
   sync_context_ptr context_;
   std::thread render_thread_;
   std::atomic<bool> running_{false};
-  // Render-thread-only timestamp of the last drawn frame; caps render rate
+  // Render-thread-only; caps render rate
   // independent of vsync (which may be unavailable/ineffective) so bursts
   // of low-level input (e.g. high-poll-rate mouse motion) can't drive the
   // frame rate arbitrarily high.
-  std::chrono::steady_clock::time_point last_render_time_{};
+  frame_pacer render_pacer_;
   // Render-thread-only latch: set when input activity is observed but the
   // frame-rate cap defers the actual render, so the deferred frame isn't
   // lost if no further input arrives before the cap allows rendering again.
   bool pending_render_{false};
-  // Render-thread-only timestamp of the last renderer_->tick() call; caps
-  // simulation-tick rate the same way last_render_time_ caps draw rate (see
-  // renderer::tick()'s doc comment) -- independent of last_render_time_,
-  // since tick() runs every iteration regardless of whether a frame draws.
-  std::chrono::steady_clock::time_point last_tick_time_{};
+  // Render-thread-only; holds renderer_->tick() at ~60 Hz (see its doc
+  // comment), whether or not frames are drawn.
+  frame_pacer tick_pacer_;
   logger_ptr logger_;
   bool allow_absolute_paths_{false};
   std::string user_identity_;

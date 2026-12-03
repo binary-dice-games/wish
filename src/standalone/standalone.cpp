@@ -216,10 +216,12 @@ void standalone::render_loop() {
       // doc comment. This is what lets render_on_demand() skip drawing
       // without also pausing whatever time-based state (e.g. genie's game
       // simulation) the app owns.
-      static constexpr std::chrono::milliseconds kMinTickInterval{16}; // ~60 Hz
-      auto now = std::chrono::steady_clock::now();
-      if (now - last_tick_time_ >= kMinTickInterval) {
-        last_tick_time_ = now;
+      // Ticks and frames are gated on the same `now` and time grid, so at
+      // 60 fps every frame follows exactly one tick.
+      static constexpr std::chrono::microseconds kTickPeriod{1000000 / 60};
+      const auto now = frame_pacer::clock::now();
+      if (tick_pacer_.due(now)) {
+        tick_pacer_.advance(now, kTickPeriod);
         renderer_->tick(sessions_snapshot);
       }
 
@@ -251,13 +253,13 @@ void standalone::render_loop() {
       // sleep_for ticks) can't drive full-tree ImGui rebuilds far above the
       // rate a display could even show. Sessions/input remain marked dirty,
       // so the deferred frame still happens as soon as the interval elapses.
-      static constexpr std::chrono::milliseconds kMinFrameInterval{16}; // ~60 FPS
-      if (needs_render && std::chrono::steady_clock::now() - last_render_time_ < kMinFrameInterval)
+      if (needs_render && !render_pacer_.due(now))
         needs_render = false; // pending_render_ stays set; retried next tick
 
       if (needs_render && running_.load(std::memory_order_acquire)) {
         pending_render_ = false;
-        last_render_time_ = std::chrono::steady_clock::now();
+        static constexpr std::chrono::microseconds kFramePeriod{1000000 / 60};
+        render_pacer_.advance(now, kFramePeriod);
         renderer_->begin_frame();
         renderer_->render_server_frame(sessions_snapshot);
         // See the matching comment in wish::server::render_loop(): with no
@@ -348,7 +350,12 @@ void standalone::render_loop() {
           running_.store(false, std::memory_order_release);
       }
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    // Wake exactly when a wanted frame is due; a fixed sleep would overshoot
+    // the frame period.
+    const bool pending =
+        renderer_ && (pending_render_ || (context_ && context_rlock{*context_}->dirty.load(std::memory_order_acquire) > 0));
+    std::this_thread::sleep_until(
+        render_pacer_.wake_time(frame_pacer::clock::now(), std::chrono::milliseconds{5}, pending));
   }
   if (renderer_)
     renderer_->teardown();

@@ -9,6 +9,7 @@
 #include <context/logger.hpp>
 #include <context/persistent_store.hpp>
 #include <server/renderer.hpp>
+#include <context/frame_pacer.hpp>
 #include "src/rmi/server/server.hpp"
 
 #include <atomic>
@@ -111,11 +112,11 @@ class server : public bison::rmi::server {
     external_render_loop_ = external;
   }
 
-  /// @brief Caps the render rate (default 60 fps). A frame is never drawn
-  ///        sooner than 1/@p fps after the previous one. Values < 1 are
-  ///        clamped to 1. May be called at any time.
+  /// @brief Caps the render rate (default 60 fps): at most one frame per
+  ///        1/@p fps slot of a fixed time grid (see frame_pacer). Values < 1
+  ///        are clamped to 1. May be called at any time.
   void set_max_fps(int fps) noexcept {
-    min_frame_interval_ms_.store(1000 / (fps < 1 ? 1 : fps), std::memory_order_relaxed);
+    min_frame_interval_us_.store(1000000 / (fps < 1 ? 1 : fps), std::memory_order_relaxed);
   }
 
   /// @brief See set_external_render_loop().
@@ -375,6 +376,10 @@ class server : public bison::rmi::server {
   // One render_loop() iteration (everything but the sleep); shared by the
   // internal loop and run_frame().
   void render_iteration();
+  // render_loop()'s sleep: input polling interval, cut short for a due frame.
+  void sleep_until_next_iteration();
+  bool slot_due(const frame_pacer& pacer, frame_pacer::clock::time_point now,
+      frame_pacer::clock::duration period) const noexcept;
 
   // See set_external_render_loop()/run_frame().
   bool external_render_loop_{false};
@@ -385,21 +390,19 @@ class server : public bison::rmi::server {
   std::unique_ptr<renderer> renderer_;
   std::thread render_thread_;
   std::atomic<bool> running_{false};
-  // Render-thread-only timestamp of the last drawn frame; caps render rate
+  // Render-thread-only; caps render rate
   // independent of vsync (which may be unavailable/ineffective) so bursts
   // of low-level input (e.g. high-poll-rate mouse motion) can't drive the
   // frame rate arbitrarily high.
-  std::chrono::steady_clock::time_point last_render_time_{};
-  std::atomic<int> min_frame_interval_ms_{16}; // see set_max_fps()
+  frame_pacer render_pacer_;
+  std::atomic<int> min_frame_interval_us_{1000000 / 60}; // see set_max_fps()
   // Render-thread-only latch: set when input activity is observed but the
   // frame-rate cap defers the actual render, so the deferred frame isn't
   // lost if no further input arrives before the cap allows rendering again.
   bool pending_render_{false};
-  // Render-thread-only timestamp of the last renderer_->tick() call; caps
-  // simulation-tick rate the same way last_render_time_ caps draw rate (see
-  // renderer::tick()'s doc comment) -- independent of last_render_time_,
-  // since tick() runs every iteration regardless of whether a frame draws.
-  std::chrono::steady_clock::time_point last_tick_time_{};
+  // Render-thread-only; holds renderer_->tick() at ~60 Hz (see its doc
+  // comment), whether or not frames are drawn.
+  frame_pacer tick_pacer_;
   logger_ptr logger_;
   bool allow_absolute_paths_{false};
   bool allow_url_fetch_{false};
