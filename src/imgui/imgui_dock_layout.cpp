@@ -88,6 +88,16 @@ bool realize_node(const ui_element& node, ImGuiID node_id, const std::string& su
     }
     if (!focused.empty())
       ImGui::DockBuilderDockWindow((focused + suffix).c_str(), node_id);
+    // Tabs appearing on the same frame are sorted by DockOrder, which
+    // DockBuilderDockWindow() clears: set it so they keep the listed order.
+    short order = 0;
+    for (const auto& w : windows) {
+      const ImGuiID id = ImHashStr((w + suffix).c_str());
+      if (ImGuiWindow* window = ImGui::FindWindowByID(id))
+        window->DockOrder = order++;
+      else if (ImGuiWindowSettings* settings = ImGui::FindWindowSettingsByID(id))
+        settings->DockOrder = order++;
+    }
     return true;
   }
 
