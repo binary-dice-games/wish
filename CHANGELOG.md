@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `DockSpaceViewport` with `passthru` no longer paints its opaque background over the windows behind it.
 - The render loop holds the target frame rate (60 fps ran at about 54 on Windows); frames and ticks are scheduled on a fixed time grid.
 
 ### Added

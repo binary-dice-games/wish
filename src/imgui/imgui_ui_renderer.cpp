@@ -2766,6 +2766,10 @@ void render_dockspace_viewport(imgui_renderer& r, const ui_element& node0, const
   }
   if (node.has_menu_bar_child())
     host_flags |= ImGuiWindowFlags_MenuBar;
+  // A pass-through central node is a hole onto what is behind the dockspace;
+  // like ImGui::DockSpaceOverViewport(), the host window must not paint over it.
+  if (passthru)
+    host_flags |= ImGuiWindowFlags_NoBackground;
 
   if (node.take_raise_request())
     ImGui::SetNextWindowFocus();
