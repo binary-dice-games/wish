@@ -762,6 +762,7 @@ A collapsible node with an expand arrow.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `label` | `string` | `""` | Text next to the arrow. |
+| `text_color` | `string` | `""` | `"#RRGGBB[AA]"` color of the icon and label; empty keeps the theme's. The arrow and row buttons are not recolored. |
 | `open` | `bool` | `false` | Open/closed state. The initial value is applied once and ImGui manages it afterward; a user toggle is written back to the field, and changing the field later expands/collapses the node (no `toggled` event). |
 | `leaf` | `bool` | `false` | When `true`, renders without an arrow and hides children. |
 | `selected` | `bool` | `false` | Draws the node highlighted. Application-owned (set it from a `clicked` handler); a node that becomes selected is scrolled into view. |

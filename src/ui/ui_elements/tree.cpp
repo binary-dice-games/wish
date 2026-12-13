@@ -21,6 +21,14 @@ void register_tree() {
             attr<Description>("Text shown next to the collapse arrow."),
             attr<Category>("Content")});
     proto->addField(
+        "text_color"_rkey,
+        field{
+            std::string{},
+            attr<DisplayName>("Text Color"),
+            attr<Description>("\"#RRGGBB[AA]\" color of the icon and label; empty keeps the theme's. The arrow "
+                              "and row buttons are not recolored."),
+            attr<Category>("Appearance")});
+    proto->addField(
         "open"_rkey,
         field{
             false,

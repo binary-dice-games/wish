@@ -2742,6 +2742,26 @@ TEST_F(ImguiRendererTest, TreeNodeOpenFieldChangeExpandsNodeWithoutToggledEvent)
     EXPECT_NE(ev.event_name, "toggled"_key);
 }
 
+TEST_F(ImguiRendererTest, TreeNodeTextColorTintsTheLabel) {
+  auto map = bdg::wish::import_json(R"({"type":"TreeNode","label":"Node","text_color":"#12AB34FF"})");
+  const ImU32 color = IM_COL32(0x12, 0xAB, 0x34, 0xFF);
+  auto colored_vertices = [&] {
+    int count = 0;
+    renderer_->begin_frame();
+    in_window([&] {
+      renderer_->render_node(*map[""], *sess_);
+      for (const ImDrawVert& v : ImGui::GetWindowDrawList()->VtxBuffer)
+        count += v.col == color ? 1 : 0;
+    });
+    renderer_->end_frame();
+    return count;
+  };
+
+  EXPECT_GT(colored_vertices(), 0);
+  (*map[""])["text_color"_key] = std::string{};
+  EXPECT_EQ(colored_vertices(), 0);
+}
+
 TEST_F(ImguiRendererTest, TreeNodeWithUnusableIconFallsBackToPlainLabel) {
   // An icon escaping the sandbox, or one that does not exist, draws no icon;
   // the node still renders, children included.

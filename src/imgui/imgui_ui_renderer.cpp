@@ -2048,7 +2048,9 @@ void render_tree_node(imgui_renderer& r, const ui_element& node0, const context&
         buttons.push_back(&child);
     });
   }
-  const bool manual_label = icon_tex || !buttons.empty();
+  // A colored label is drawn by hand too: TreeNodeEx would color the arrow.
+  const std::string& text_color = node.text_color_ref();
+  const bool manual_label = icon_tex || !buttons.empty() || !text_color.empty();
   // The item flag (not just ImGuiTreeNodeFlags_AllowOverlap, which reaches
   // only the node's own button behavior) also makes IsItemHovered()/
   // IsItemClicked() below false while a row button is hovered.
@@ -2126,6 +2128,8 @@ void render_tree_node(imgui_renderer& r, const ui_element& node0, const context&
   // After every query on the node item above: these become the last item.
   if (manual_label) {
     ImGui::SameLine(0.0f, 0.0f);
+    if (!text_color.empty())
+      ImGui::PushStyleColor(ImGuiCol_Text, parse_hex_color(text_color));
     if (icon_tex) {
       float line = ImGui::GetTextLineHeight();
       ImGui::ImageWithBg(
@@ -2137,6 +2141,8 @@ void render_tree_node(imgui_renderer& r, const ui_element& node0, const context&
     if (clip)
       ImGui::PushClipRect(row_min, ImVec2(buttons_x - button_gap, row_max.y), true);
     ImGui::TextUnformatted(label.c_str());
+    if (!text_color.empty())
+      ImGui::PopStyleColor();
     if (clip)
       ImGui::PopClipRect();
   }
