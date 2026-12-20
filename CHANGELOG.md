@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- bison updated: `key_t` hash maps (field caches, method tables, class registry) no longer put every key in one bucket, so field and method lookups are constant time again.
 - `DockSpaceViewport` with `passthru` no longer paints its opaque background over the windows behind it.
 - The render loop holds the target frame rate (60 fps ran at about 54 on Windows); frames and ticks are scheduled on a fixed time grid.
 
