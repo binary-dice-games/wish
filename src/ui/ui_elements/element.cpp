@@ -89,10 +89,10 @@ void register_element() {
       field{
           std::string{},
           attr<DisplayName>("Drop Type"),
-          attr<Description>("Opaque type tag this element accepts drops of, when non-empty. Must "
-                            "exactly match a drag source's own \"drag_type\" to accept the drop. On "
+          attr<Description>("Comma-separated type tags this element accepts drops of, when non-empty. "
+                            "A drag source's own \"drag_type\" must exactly match one of them. On "
                             "a successful drop, emits a \"dropped\" event with payload "
-                            "{\"type\": <this tag>, \"payload\": <the source's drag_payload>}."),
+                            "{\"type\": <the matched tag>, \"payload\": <the source's drag_payload>}."),
           attr<Category>("Behavior")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Element"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Base class for all UI elements."));

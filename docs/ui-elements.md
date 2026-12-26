@@ -39,7 +39,7 @@ contributes these fields to every widget (not repeated per element below):
 | `tooltip` | `string` | `""` | Text shown via `ImGui::SetTooltip()` while the element is hovered. See "Tooltips" below. |
 | `drag_type` | `string` | `""` | Opaque type tag; non-empty makes this element a drag source. See "Drag and drop" below. |
 | `drag_payload` | `string` | `""` | Opaque payload bytes carried by a drag started from this element. |
-| `drop_type` | `string` | `""` | Opaque type tag; non-empty makes this element a drop target that accepts drags whose `drag_type` matches exactly. |
+| `drop_type` | `string` | `""` | Comma-separated type tags; non-empty makes this element a drop target that accepts drags whose `drag_type` matches one of them exactly. |
 
 Children are addressed by **dot-path**: a child keyed `"ok"` under a window
 named at the root is `"ok"`; nested further, `"row.ok"`. Numerically-indexed
@@ -127,9 +127,9 @@ wins. In the browser renderer, chords the browser reserves (`Ctrl+W`,
 
 Any element becomes a **drag source** by setting a non-empty `drag_type`
 (plus, usually, `drag_payload`); any element becomes a **drop target** by
-setting a non-empty `drop_type`. A drop is accepted only when a target's
-`drop_type` exactly matches the dragged element's `drag_type` — there is no
-wildcard or multi-type matching. On a successful drop (release while
+setting a non-empty `drop_type`. A drop is accepted only when one of the
+comma-separated tags in a target's `drop_type` exactly matches the dragged
+element's `drag_type` — there is no wildcard matching. On a successful drop (release while
 hovering a matching target), the target's own widget id fires a `"dropped"`
 event with payload `{"type": <the matched type tag>, "payload": <the
 source's drag_payload, verbatim>}`.

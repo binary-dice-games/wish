@@ -389,6 +389,20 @@ bool imgui_renderer::wants_continuous_redraw() const {
   return ImGui::GetIO().WantTextInput;
 }
 
+/// @brief The entry of the comma-separated @p drop_types that the dragged
+///        payload carries, else the whole list (which accepts nothing).
+static std::string dragged_drop_type(const std::string& drop_types) {
+  const ImGuiPayload* dragged = ImGui::GetDragDropPayload();
+  for (size_t begin = 0; dragged && begin < drop_types.size();) {
+    const size_t end = std::min(drop_types.find(',', begin), drop_types.size());
+    std::string type = drop_types.substr(begin, end - begin);
+    if (dragged->IsDataType(type.c_str()))
+      return type;
+    begin = end + 1;
+  }
+  return drop_types;
+}
+
 void handle_drag_drop(const ui_element& node, const context& s) {
   const std::string& drag_type = node.drag_type_ref();
   // SourceAllowNullID: Image/Label items have no ImGui ID, and ImGui asserts
@@ -400,8 +414,9 @@ void handle_drag_drop(const ui_element& node, const context& s) {
     ImGui::TextUnformatted(drag_payload.c_str());
     ImGui::EndDragDropSource();
   }
-  const std::string& drop_type = node.drop_type_ref();
-  if (!drop_type.empty() && ImGui::BeginDragDropTarget()) {
+  const std::string& drop_types = node.drop_type_ref();
+  if (!drop_types.empty() && ImGui::BeginDragDropTarget()) {
+    const std::string drop_type = dragged_drop_type(drop_types);
     // "drop_zones": the target distinguishes "before"/"onto"/"after" by where in
     // the item the drop lands (top/bottom quarter = an insertion line at that
     // edge, middle = a box around the item), so show which one is about to
