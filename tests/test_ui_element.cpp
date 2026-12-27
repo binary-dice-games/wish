@@ -157,6 +157,19 @@ TEST_F(UiElementTest, WidthDefaultsToArgumentWhenFieldNeverSet) {
   EXPECT_EQ(node.width_i(7), 7);
 }
 
+TEST_F(UiElementTest, AFieldReadAsMissingIsFoundOnceItIsSet) {
+  auto map = bdg::wish::import_json(R"({"type":"Button"})");
+  ui_element& node = *map[""];
+  ASSERT_EQ(node.findField("width"_key), nullptr);
+  EXPECT_FLOAT_EQ(node.width(-1.0f), -1.0f);
+  EXPECT_FLOAT_EQ(node.width(-1.0f), -1.0f);  // remembered as missing
+
+  node["an_unrelated_field"_key] = 1;
+  EXPECT_FLOAT_EQ(node.width(-1.0f), -1.0f);
+  node["width"_key] = 40.0f;
+  EXPECT_FLOAT_EQ(node.width(-1.0f), 40.0f);
+}
+
 TEST_F(UiElementTest, ValueBoolAndValueFloatShareOneCachedFieldButReadTheirOwnType) {
   auto bool_map = bdg::wish::import_json(R"({"type":"Checkbox"})");
   auto& bool_node = static_cast<bdg::wish::ui_checkbox&>(*bool_map[""]);

@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nodes, closed menus) are no longer measured, and `TreeNode`s,
   `Table` rows and `VerticalLayout` tiles of a `WrapLayout` are not drawn
   while scrolled out of view.
+- bison updated: faster field lookups, and `field_cache`, which widgets use to
+  remember optional fields that are not set. Large widget trees draw about 10%
+  faster.
 
 ### Fixed
 

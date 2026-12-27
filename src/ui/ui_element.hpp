@@ -304,49 +304,39 @@ class ui_element : public bison::cloneable_dynamic<ui_element> {
 
   // ── Hot field pointer cache ─────────────────────────────────────────────────
   //
-  // Lazily-cached `field*` pointers for hot fields read on (nearly) every
-  // node in every measure/arrange/render pass. Caches the *pointer* returned
-  // by `findField()`, not the field's value: `bison::dynamic` never erases a
-  // named-key field once created (only numeric/array-index entries, via
-  // `erase(size_t)`/`clear()`), and `fields_` is a node-based `std::map`, so
-  // a named field's address is stable for the object's lifetime. Reading
-  // through the cached pointer always observes the current value, so this
-  // needs no invalidation logic on write, no matter which of `dynamic`'s
-  // several independent write paths touched the field. See `CLAUDE.md`'s
+  // One `bison::field_cache` per hot field read on (nearly) every node in
+  // every measure/arrange/render pass. It holds the field's address, not its
+  // value, or that the object has no such field (most optional ones), so a
+  // read always observes the current state and needs no invalidation logic on
+  // write, no matter which of `dynamic`'s several independent write paths
+  // touched the field. See `CLAUDE.md`'s
   // "Performance: hot-path bison::dynamic field access" section before
   // adding more of these.
   //
   // `cached_field()`/`cached_field_or()` below factor out the boilerplate
-  // shared by every accessor: resolve `findField()` at most once (caching
-  // whatever it returns, including null -- a field that doesn't exist yet
-  // gets a fresh lookup attempt on each call until it does), then either
+  // shared by every accessor: look the field up through its cache, then either
   // hand back the raw `field*` (for callers with their own is<T>()/emptiness
   // logic, e.g. `profiler_marker()`) or a `T` with a default substituted for
   // "absent or wrong type" (the common case). These are generic across any
   // field, not just the ones cached here -- reuse them for the next hot
   // field found, rather than hand-rolling the pattern again.
 
-  /// @brief Resolve and cache `findField(key)` in `*cache`, reusing it on
-  ///        every later call. `*cache` must be a `mutable field*` member
-  ///        dedicated to this one field.
-  bison::field* cached_field(bison::field*& cache, bison::key_t key) const {
-    if (!cache)
-      cache = findField(key);
-    return cache;
-  }
+  /// @brief `findField(key)` through @p cache, which must be a `mutable
+  ///        bison::field_cache` member dedicated to this one field.
+  bison::field* cached_field(bison::field_cache& cache, bison::key_t key) const { return findField(key, cache); }
 
   /// @brief Like `cached_field()`, but never returns null: a field absent
   ///        from this instance and its prototype chain is created (as an
   ///        empty entry) via `operator[]` and cached. For hot *write* paths
   ///        that stamp a field on (nearly) every node every frame -- e.g.
   ///        `report_self_rect()`'s per-frame window-rect fields. `const`
-  ///        (writing through a `mutable field*` cache into the `mutable`
+  ///        (writing through a `mutable` cache into the `mutable`
   ///        `fields_` map) so it stays callable through the `const
   ///        ui_element&` every `render_*` function receives.
-  bison::field* ensured_field(bison::field*& cache, bison::key_t key) const {
-    if (!cache)
-      cache = &(const_cast<ui_element&>(*this))[key];
-    return cache;
+  bison::field* ensured_field(bison::field_cache& cache, bison::key_t key) const {
+    if (bison::field* f = findField(key, cache))
+      return f;
+    return &(const_cast<ui_element&>(*this))[key];
   }
 
   /// @brief Like `cached_field()`, but returns the field's value as `T`
@@ -360,7 +350,7 @@ class ui_element : public bison::cloneable_dynamic<ui_element> {
   ///        so callers migrating from `get_as()` to a cached accessor see
   ///        no behavior change.
   template <typename T>
-  T cached_field_or(bison::field*& cache, bison::key_t key, T default_value) const {
+  T cached_field_or(bison::field_cache& cache, bison::key_t key, T default_value) const {
     bison::field* f = cached_field(cache, key);
     return f ? f->get_as<T>() : default_value;
   }
@@ -373,7 +363,7 @@ class ui_element : public bison::cloneable_dynamic<ui_element> {
   ///        vectors, matching the pre-refactor `vec_field()`/
   ///        `i32_vec_field()` helpers this replaces.
   template <typename T>
-  const std::vector<T>* cached_vector_field(bison::field*& cache, bison::key_t key) const {
+  const std::vector<T>* cached_vector_field(bison::field_cache& cache, bison::key_t key) const {
     bison::field* f = cached_field(cache, key);
     return (f && f->is<std::vector<T>>()) ? &f->as<std::vector<T>>() : nullptr;
   }
@@ -392,7 +382,7 @@ class ui_element : public bison::cloneable_dynamic<ui_element> {
   /// valid for the node's lifetime (a named field's address is stable -- see
   /// the `cached_field()` note above; the empty-string fallback is a
   /// function-local `static`).
-  const std::string& cached_field_str(bison::field*& cache, bison::key_t key) const {
+  const std::string& cached_field_str(bison::field_cache& cache, bison::key_t key) const {
     static const std::string kEmpty;
     bison::field* f = cached_field(cache, key);
     return (f && f->is<std::string>()) ? f->as<std::string>() : kEmpty;
@@ -677,28 +667,28 @@ class ui_element : public bison::cloneable_dynamic<ui_element> {
   }
 
  private:
-  mutable bison::field* class_field_ = nullptr;
-  mutable bison::field* visible_field_ = nullptr;
-  mutable bison::field* path_field_ = nullptr;
-  mutable bison::field* wish_id_field_ = nullptr;
-  mutable bison::field* font_path_field_ = nullptr;
-  mutable bison::field* font_size_field_ = nullptr;
-  mutable bison::field* highlight_field_ = nullptr;
-  mutable bison::field* tooltip_field_ = nullptr;
-  mutable bison::field* profiler_marker_field_ = nullptr;
-  mutable bison::field* width_field_ = nullptr;
-  mutable bison::field* height_field_ = nullptr;
-  mutable bison::field* weight_field_ = nullptr;
-  mutable bison::field* spacing_field_ = nullptr;
-  mutable bison::field* scroll_field_ = nullptr;
-  mutable bison::field* card_field_ = nullptr;
-  mutable bison::field* drag_type_field_ = nullptr;
-  mutable bison::field* drag_payload_field_ = nullptr;
-  mutable bison::field* drop_type_field_ = nullptr;
-  mutable bison::field* win_rect_x_field_ = nullptr;
-  mutable bison::field* win_rect_y_field_ = nullptr;
-  mutable bison::field* win_rect_w_field_ = nullptr;
-  mutable bison::field* win_rect_h_field_ = nullptr;
+  mutable bison::field_cache class_field_;
+  mutable bison::field_cache visible_field_;
+  mutable bison::field_cache path_field_;
+  mutable bison::field_cache wish_id_field_;
+  mutable bison::field_cache font_path_field_;
+  mutable bison::field_cache font_size_field_;
+  mutable bison::field_cache highlight_field_;
+  mutable bison::field_cache tooltip_field_;
+  mutable bison::field_cache profiler_marker_field_;
+  mutable bison::field_cache width_field_;
+  mutable bison::field_cache height_field_;
+  mutable bison::field_cache weight_field_;
+  mutable bison::field_cache spacing_field_;
+  mutable bison::field_cache scroll_field_;
+  mutable bison::field_cache card_field_;
+  mutable bison::field_cache drag_type_field_;
+  mutable bison::field_cache drag_payload_field_;
+  mutable bison::field_cache drop_type_field_;
+  mutable bison::field_cache win_rect_x_field_;
+  mutable bison::field_cache win_rect_y_field_;
+  mutable bison::field_cache win_rect_w_field_;
+  mutable bison::field_cache win_rect_h_field_;
   mutable layout_stash layout_stash_;
 
   // ── for_each_child_ordered() cache ──────────────────────────────────────
@@ -717,7 +707,7 @@ class ui_element : public bison::cloneable_dynamic<ui_element> {
   // (see `file_dialog.cpp`, `properties_dialog.cpp`). `__children_order__`
   // is still written to a field for any external/observability consumers,
   // but `for_each_child_ordered()` no longer reads it back.
-  mutable bison::field* children_field_ = nullptr;
+  mutable bison::field_cache children_field_;
   mutable std::vector<std::pair<bison::key_t, ui_element_ptr>> resolved_children_order_;
   mutable bool has_resolved_children_order_ = false;
 
@@ -803,13 +793,13 @@ class ui_button : public cloneable_ui_element<ui_button> {
   }
 
  private:
-  mutable bison::field* checked_field_ = nullptr;
-  mutable bison::field* enabled_field_ = nullptr;
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* icon_field_ = nullptr;
-  mutable bison::field* icon_color_field_ = nullptr;
-  mutable bison::field* shortcut_field_ = nullptr;
-  mutable bison::field* shortcut_scope_field_ = nullptr;
+  mutable bison::field_cache checked_field_;
+  mutable bison::field_cache enabled_field_;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache icon_field_;
+  mutable bison::field_cache icon_color_field_;
+  mutable bison::field_cache shortcut_field_;
+  mutable bison::field_cache shortcut_scope_field_;
 };
 
 /// @brief Invisible keyboard binding (`Shortcut` class): emits `pressed`
@@ -831,9 +821,9 @@ class ui_shortcut : public cloneable_ui_element<ui_shortcut> {
   }
 
  private:
-  mutable bison::field* keys_field_ = nullptr;
-  mutable bison::field* enabled_field_ = nullptr;
-  mutable bison::field* scope_field_ = nullptr;
+  mutable bison::field_cache keys_field_;
+  mutable bison::field_cache enabled_field_;
+  mutable bison::field_cache scope_field_;
 };
 
 class ui_label : public cloneable_ui_element<ui_label> {
@@ -869,11 +859,11 @@ class ui_label : public cloneable_ui_element<ui_label> {
   }
 
  private:
-  mutable bison::field* text_field_ = nullptr;
-  mutable bison::field* wrap_field_ = nullptr;
-  mutable bison::field* text_color_field_ = nullptr;
-  mutable bison::field* text_color_light_field_ = nullptr;
-  mutable bison::field* text_color_dark_field_ = nullptr;
+  mutable bison::field_cache text_field_;
+  mutable bison::field_cache wrap_field_;
+  mutable bison::field_cache text_color_field_;
+  mutable bison::field_cache text_color_light_field_;
+  mutable bison::field_cache text_color_dark_field_;
 };
 
 class ui_separator_text : public cloneable_ui_element<ui_separator_text> {
@@ -887,7 +877,7 @@ class ui_separator_text : public cloneable_ui_element<ui_separator_text> {
   const std::string& label_ref() const { return cached_field_str(label_field_, bison::key_t{"label"}); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
+  mutable bison::field_cache label_field_;
 };
 
 // ── Images, layout ───────────────────────────────────────────────────────────
@@ -909,9 +899,9 @@ class ui_image : public cloneable_ui_element<ui_image> {
   }
 
  private:
-  mutable bison::field* src_field_ = nullptr;
-  mutable bison::field* auto_size_to_font_field_ = nullptr;
-  mutable bison::field* tint_to_text_color_field_ = nullptr;
+  mutable bison::field_cache src_field_;
+  mutable bison::field_cache auto_size_to_font_field_;
+  mutable bison::field_cache tint_to_text_color_field_;
 };
 
 class ui_horizontal_layout : public cloneable_ui_element<ui_horizontal_layout> {
@@ -923,7 +913,7 @@ class ui_horizontal_layout : public cloneable_ui_element<ui_horizontal_layout> {
   }
 
  private:
-  mutable bison::field* align_field_ = nullptr;
+  mutable bison::field_cache align_field_;
 };
 
 // ── Checkboxes, radio buttons, selectables ──────────────────────────────────
@@ -940,8 +930,8 @@ class ui_checkbox : public cloneable_ui_element<ui_checkbox> {
   bool value_bool(bool def = false) const { return cached_field_or<bool>(value_field_, bison::key_t{"value"}, def); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* value_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache value_field_;
 };
 
 class ui_radio_button : public cloneable_ui_element<ui_radio_button> {
@@ -956,8 +946,8 @@ class ui_radio_button : public cloneable_ui_element<ui_radio_button> {
   bool active(bool def = false) const { return cached_field_or<bool>(active_field_, bison::key_t{"active"}, def); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* active_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache active_field_;
 };
 
 class ui_selectable : public cloneable_ui_element<ui_selectable> {
@@ -974,8 +964,8 @@ class ui_selectable : public cloneable_ui_element<ui_selectable> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* selected_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache selected_field_;
 };
 
 // ── Sliders, drags ──────────────────────────────────────────────────────────
@@ -999,11 +989,11 @@ class ui_slider_float : public cloneable_ui_element<ui_slider_float> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* value_field_ = nullptr;
-  mutable bison::field* min_field_ = nullptr;
-  mutable bison::field* max_field_ = nullptr;
-  mutable bison::field* format_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache value_field_;
+  mutable bison::field_cache min_field_;
+  mutable bison::field_cache max_field_;
+  mutable bison::field_cache format_field_;
 };
 
 class ui_slider_int : public cloneable_ui_element<ui_slider_int> {
@@ -1020,10 +1010,10 @@ class ui_slider_int : public cloneable_ui_element<ui_slider_int> {
   int32_t max_int(int32_t def = 0) const { return cached_field_or<int32_t>(max_field_, bison::key_t{"max"}, def); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* value_field_ = nullptr;
-  mutable bison::field* min_field_ = nullptr;
-  mutable bison::field* max_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache value_field_;
+  mutable bison::field_cache min_field_;
+  mutable bison::field_cache max_field_;
 };
 
 class ui_drag_float : public cloneable_ui_element<ui_drag_float> {
@@ -1046,12 +1036,12 @@ class ui_drag_float : public cloneable_ui_element<ui_drag_float> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* value_field_ = nullptr;
-  mutable bison::field* speed_field_ = nullptr;
-  mutable bison::field* min_field_ = nullptr;
-  mutable bison::field* max_field_ = nullptr;
-  mutable bison::field* format_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache value_field_;
+  mutable bison::field_cache speed_field_;
+  mutable bison::field_cache min_field_;
+  mutable bison::field_cache max_field_;
+  mutable bison::field_cache format_field_;
 };
 
 class ui_drag_int : public cloneable_ui_element<ui_drag_int> {
@@ -1069,11 +1059,11 @@ class ui_drag_int : public cloneable_ui_element<ui_drag_int> {
   int32_t max_int(int32_t def = 0) const { return cached_field_or<int32_t>(max_field_, bison::key_t{"max"}, def); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* value_field_ = nullptr;
-  mutable bison::field* speed_field_ = nullptr;
-  mutable bison::field* min_field_ = nullptr;
-  mutable bison::field* max_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache value_field_;
+  mutable bison::field_cache speed_field_;
+  mutable bison::field_cache min_field_;
+  mutable bison::field_cache max_field_;
 };
 
 // ── Numeric / text inputs ────────────────────────────────────────────────────
@@ -1095,11 +1085,11 @@ class ui_input_int : public cloneable_ui_element<ui_input_int> {
   int32_t flags(int32_t def = 0) const { return cached_field_or<int32_t>(flags_field_, bison::key_t{"flags"}, def); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* value_field_ = nullptr;
-  mutable bison::field* step_field_ = nullptr;
-  mutable bison::field* step_fast_field_ = nullptr;
-  mutable bison::field* flags_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache value_field_;
+  mutable bison::field_cache step_field_;
+  mutable bison::field_cache step_fast_field_;
+  mutable bison::field_cache flags_field_;
 };
 
 class ui_input_float : public cloneable_ui_element<ui_input_float> {
@@ -1123,11 +1113,11 @@ class ui_input_float : public cloneable_ui_element<ui_input_float> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* value_field_ = nullptr;
-  mutable bison::field* step_field_ = nullptr;
-  mutable bison::field* step_fast_field_ = nullptr;
-  mutable bison::field* format_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache value_field_;
+  mutable bison::field_cache step_field_;
+  mutable bison::field_cache step_fast_field_;
+  mutable bison::field_cache format_field_;
 };
 
 class ui_input_text : public cloneable_ui_element<ui_input_text> {
@@ -1158,12 +1148,12 @@ class ui_input_text : public cloneable_ui_element<ui_input_text> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* hint_field_ = nullptr;
-  mutable bison::field* value_field_ = nullptr;
-  mutable bison::field* flags_field_ = nullptr;
-  mutable bison::field* multiline_field_ = nullptr;
-  mutable bison::field* max_length_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache hint_field_;
+  mutable bison::field_cache value_field_;
+  mutable bison::field_cache flags_field_;
+  mutable bison::field_cache multiline_field_;
+  mutable bison::field_cache max_length_field_;
 };
 
 class ui_color_edit : public cloneable_ui_element<ui_color_edit> {
@@ -1181,9 +1171,9 @@ class ui_color_edit : public cloneable_ui_element<ui_color_edit> {
   int32_t flags(int32_t def = 0) const { return cached_field_or<int32_t>(flags_field_, bison::key_t{"flags"}, def); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* value_field_ = nullptr;
-  mutable bison::field* flags_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache value_field_;
+  mutable bison::field_cache flags_field_;
 };
 
 class ui_combo : public cloneable_ui_element<ui_combo> {
@@ -1203,9 +1193,9 @@ class ui_combo : public cloneable_ui_element<ui_combo> {
   const std::string& items_ref() const { return cached_field_str(items_field_, bison::key_t{"items"}); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* value_field_ = nullptr;
-  mutable bison::field* items_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache value_field_;
+  mutable bison::field_cache items_field_;
 };
 
 class ui_progress_bar : public cloneable_ui_element<ui_progress_bar> {
@@ -1222,8 +1212,8 @@ class ui_progress_bar : public cloneable_ui_element<ui_progress_bar> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* value_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache value_field_;
 };
 
 // ── Menus ────────────────────────────────────────────────────────────────────
@@ -1240,8 +1230,8 @@ class ui_menu : public cloneable_ui_element<ui_menu> {
   bool enabled(bool def = true) const { return cached_field_or<bool>(enabled_field_, bison::key_t{"enabled"}, def); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* enabled_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache enabled_field_;
 };
 
 class ui_menu_item : public cloneable_ui_element<ui_menu_item> {
@@ -1275,13 +1265,13 @@ class ui_menu_item : public cloneable_ui_element<ui_menu_item> {
   }
 
  private:
-  mutable bison::field* shortcut_scope_field_ = nullptr;
-  mutable bison::field* icon_field_ = nullptr;
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* enabled_field_ = nullptr;
-  mutable bison::field* shortcut_field_ = nullptr;
-  mutable bison::field* checked_field_ = nullptr;
-  mutable bison::field* copy_text_field_ = nullptr;
+  mutable bison::field_cache shortcut_scope_field_;
+  mutable bison::field_cache icon_field_;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache enabled_field_;
+  mutable bison::field_cache shortcut_field_;
+  mutable bison::field_cache checked_field_;
+  mutable bison::field_cache copy_text_field_;
 };
 
 class ui_context_menu : public cloneable_ui_element<ui_context_menu> {
@@ -1301,7 +1291,7 @@ class ui_context_menu : public cloneable_ui_element<ui_context_menu> {
   bool open_requested_at(double now) const { return open_until_ && now <= *open_until_; }
 
  private:
-  mutable bison::field* lazy_field_ = nullptr;
+  mutable bison::field_cache lazy_field_;
   mutable std::optional<double> open_until_;
 };
 
@@ -1328,10 +1318,10 @@ class ui_menu_button : public cloneable_ui_element<ui_menu_button> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* icon_field_ = nullptr;
-  mutable bison::field* shortcut_field_ = nullptr;
-  mutable bison::field* shortcut_scope_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache icon_field_;
+  mutable bison::field_cache shortcut_field_;
+  mutable bison::field_cache shortcut_scope_field_;
 };
 
 // ── Tabs ─────────────────────────────────────────────────────────────────────
@@ -1365,8 +1355,8 @@ class ui_tab_item : public cloneable_ui_element<ui_tab_item> {
   bool is_selected() const { return was_selected_.value_or(false); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* closable_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache closable_field_;
   mutable std::optional<bool> was_selected_;
 };
 
@@ -1382,7 +1372,7 @@ class ui_tab_bar : public cloneable_ui_element<ui_tab_bar> {
   const std::string& id_ref() const { return cached_field_str(id_field_, bison::key_t{"id"}); }
 
  private:
-  mutable bison::field* id_field_ = nullptr;
+  mutable bison::field_cache id_field_;
 };
 
 // ── Splitter ─────────────────────────────────────────────────────────────────
@@ -1413,9 +1403,9 @@ class ui_splitter : public cloneable_ui_element<ui_splitter> {
   }
 
  private:
-  mutable bison::field* orientation_field_ = nullptr;
-  mutable bison::field* thickness_field_ = nullptr;
-  mutable bison::field* min_pane_size_field_ = nullptr;
+  mutable bison::field_cache orientation_field_;
+  mutable bison::field_cache thickness_field_;
+  mutable bison::field_cache min_pane_size_field_;
   mutable bool inited_ = false;
 };
 
@@ -1523,15 +1513,15 @@ class ui_tree_node : public cloneable_ui_element<ui_tree_node> {
   mutable bool row_leaf_ = false;
   mutable vec2f row_size_;
   mutable vec2f row_metric_;
-  mutable bison::field* double_click_toggles_field_ = nullptr;
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* open_field_ = nullptr;
-  mutable bison::field* leaf_field_ = nullptr;
-  mutable bison::field* selected_field_ = nullptr;
-  mutable bison::field* open_on_arrow_field_ = nullptr;
-  mutable bison::field* icon_field_ = nullptr;
-  mutable bison::field* text_color_field_ = nullptr;
-  mutable bison::field* row_buttons_field_ = nullptr;
+  mutable bison::field_cache double_click_toggles_field_;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache open_field_;
+  mutable bison::field_cache leaf_field_;
+  mutable bison::field_cache selected_field_;
+  mutable bison::field_cache open_on_arrow_field_;
+  mutable bison::field_cache icon_field_;
+  mutable bison::field_cache text_color_field_;
+  mutable bison::field_cache row_buttons_field_;
   mutable std::optional<bool> was_open_;
   mutable std::optional<bool> seen_open_;
   mutable bool was_selected_ = false;
@@ -1564,8 +1554,8 @@ class ui_collapsing_header : public cloneable_ui_element<ui_collapsing_header> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* open_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache open_field_;
   mutable std::optional<bool> was_open_;
 };
 
@@ -1685,17 +1675,17 @@ class ui_dockspace_viewport : public cloneable_ui_element<ui_dockspace_viewport>
   mutable desktop_maximize_state maximize_;
   mutable bool layout_reset_requested_ = false;
   mutable std::optional<int32_t> seen_layout_reset_;
-  mutable bison::field* layout_reset_field_ = nullptr;
+  mutable bison::field_cache layout_reset_field_;
   mutable bool minimized_ = false;
   mutable bool raise_requested_ = false;
   mutable bool focused_ = false;
   mutable unsigned int last_dockspace_id_ = 0;
-  mutable bison::field* id_field_ = nullptr;
-  mutable bison::field* title_field_ = nullptr;
-  mutable bison::field* flags_field_ = nullptr;
-  mutable bison::field* passthru_field_ = nullptr;
-  mutable bison::field* embedded_field_ = nullptr;
-  mutable bison::field* closable_field_ = nullptr;
+  mutable bison::field_cache id_field_;
+  mutable bison::field_cache title_field_;
+  mutable bison::field_cache flags_field_;
+  mutable bison::field_cache passthru_field_;
+  mutable bison::field_cache embedded_field_;
+  mutable bison::field_cache closable_field_;
 };
 
 class ui_dockspace : public cloneable_ui_element<ui_dockspace> {
@@ -1710,8 +1700,8 @@ class ui_dockspace : public cloneable_ui_element<ui_dockspace> {
   int32_t flags(int32_t def = 0) const { return cached_field_or<int32_t>(flags_field_, bison::key_t{"flags"}, def); }
 
  private:
-  mutable bison::field* id_field_ = nullptr;
-  mutable bison::field* flags_field_ = nullptr;
+  mutable bison::field_cache id_field_;
+  mutable bison::field_cache flags_field_;
 };
 
 /// @brief Typed C++ class for the `DockLayout` element -- a declarative
@@ -1734,8 +1724,8 @@ class ui_dock_layout : public cloneable_ui_element<ui_dock_layout> {
   }
 
  private:
-  mutable bison::field* target_field_ = nullptr;
-  mutable bison::field* version_field_ = nullptr;
+  mutable bison::field_cache target_field_;
+  mutable bison::field_cache version_field_;
 };
 
 /// @brief Typed C++ class for the `DockSplit` element -- one binary split in
@@ -1759,9 +1749,9 @@ class ui_dock_split : public cloneable_ui_element<ui_dock_split> {
   float size(float def = 0.0f) const { return cached_field_or<float>(size_field_, bison::key_t{"size"}, def); }
 
  private:
-  mutable bison::field* dir_field_ = nullptr;
-  mutable bison::field* ratio_field_ = nullptr;
-  mutable bison::field* size_field_ = nullptr;
+  mutable bison::field_cache dir_field_;
+  mutable bison::field_cache ratio_field_;
+  mutable bison::field_cache size_field_;
 };
 
 /// @brief Typed C++ class for the `DockArea` element -- a leaf of a
@@ -1779,8 +1769,8 @@ class ui_dock_area : public cloneable_ui_element<ui_dock_area> {
   const std::string& focused_ref() const { return cached_field_str(focused_field_, bison::key_t{"focused"}); }
 
  private:
-  mutable bison::field* windows_field_ = nullptr;
-  mutable bison::field* focused_field_ = nullptr;
+  mutable bison::field_cache windows_field_;
+  mutable bison::field_cache focused_field_;
 };
 
 class ui_table : public cloneable_ui_element<ui_table> {
@@ -1815,16 +1805,16 @@ class ui_table : public cloneable_ui_element<ui_table> {
   }
 
  private:
-  mutable bison::field* id_field_ = nullptr;
-  mutable bison::field* flags_field_ = nullptr;
-  mutable bison::field* columns_field_ = nullptr;
-  mutable bison::field* outer_width_field_ = nullptr;
-  mutable bison::field* outer_height_field_ = nullptr;
-  mutable bison::field* inner_width_field_ = nullptr;
-  mutable bison::field* headers_field_ = nullptr;
-  mutable bison::field* auto_scroll_field_ = nullptr;
-  mutable bison::field* resize_pushes_field_ = nullptr;
-  mutable bison::field* cell_tooltips_field_ = nullptr;
+  mutable bison::field_cache id_field_;
+  mutable bison::field_cache flags_field_;
+  mutable bison::field_cache columns_field_;
+  mutable bison::field_cache outer_width_field_;
+  mutable bison::field_cache outer_height_field_;
+  mutable bison::field_cache inner_width_field_;
+  mutable bison::field_cache headers_field_;
+  mutable bison::field_cache auto_scroll_field_;
+  mutable bison::field_cache resize_pushes_field_;
+  mutable bison::field_cache cell_tooltips_field_;
 };
 
 class ui_table_row : public cloneable_ui_element<ui_table_row> {
@@ -1840,9 +1830,9 @@ class ui_table_row : public cloneable_ui_element<ui_table_row> {
   }
 
  private:
-  mutable bison::field* min_height_field_ = nullptr;
-  mutable bison::field* flags_field_ = nullptr;
-  mutable bison::field* selected_field_ = nullptr;
+  mutable bison::field_cache min_height_field_;
+  mutable bison::field_cache flags_field_;
+  mutable bison::field_cache selected_field_;
 };
 
 /// @brief TableColumn: read generically from render_table's column-setup
@@ -1866,10 +1856,10 @@ class ui_table_column : public cloneable_ui_element<ui_table_column> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* flags_field_ = nullptr;
-  mutable bison::field* init_width_field_ = nullptr;
-  mutable bison::field* column_id_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache flags_field_;
+  mutable bison::field_cache init_width_field_;
+  mutable bison::field_cache column_id_field_;
 };
 
 // ── Graph node ───────────────────────────────────────────────────────────────
@@ -1913,19 +1903,19 @@ class ui_graph_node : public cloneable_ui_element<ui_graph_node> {
   }
 
  private:
-  mutable bison::field* lane_field_ = nullptr;
-  mutable bison::field* color_field_ = nullptr;
-  mutable bison::field* is_head_field_ = nullptr;
-  mutable bison::field* is_working_field_ = nullptr;
-  mutable bison::field* lane_width_field_ = nullptr;
-  mutable bison::field* dot_radius_field_ = nullptr;
-  mutable bison::field* row_height_field_ = nullptr;
-  mutable bison::field* top_from_field_ = nullptr;
-  mutable bison::field* top_to_field_ = nullptr;
-  mutable bison::field* top_color_field_ = nullptr;
-  mutable bison::field* bottom_from_field_ = nullptr;
-  mutable bison::field* bottom_to_field_ = nullptr;
-  mutable bison::field* bottom_color_field_ = nullptr;
+  mutable bison::field_cache lane_field_;
+  mutable bison::field_cache color_field_;
+  mutable bison::field_cache is_head_field_;
+  mutable bison::field_cache is_working_field_;
+  mutable bison::field_cache lane_width_field_;
+  mutable bison::field_cache dot_radius_field_;
+  mutable bison::field_cache row_height_field_;
+  mutable bison::field_cache top_from_field_;
+  mutable bison::field_cache top_to_field_;
+  mutable bison::field_cache top_color_field_;
+  mutable bison::field_cache bottom_from_field_;
+  mutable bison::field_cache bottom_to_field_;
+  mutable bison::field_cache bottom_color_field_;
 };
 
 // ── Treemap ──────────────────────────────────────────────────────────────────
@@ -1952,14 +1942,14 @@ class ui_treemap : public cloneable_ui_element<ui_treemap> {
   bool headers(bool def = true) const { return cached_field_or<bool>(headers_field_, bison::key_t{"headers"}, def); }
 
  private:
-  mutable bison::field* parents_field_ = nullptr;
-  mutable bison::field* sizes_field_ = nullptr;
-  mutable bison::field* colors_field_ = nullptr;
-  mutable bison::field* labels_field_ = nullptr;
-  mutable bison::field* details_field_ = nullptr;
-  mutable bison::field* selected_field_ = nullptr;
-  mutable bison::field* padding_field_ = nullptr;
-  mutable bison::field* headers_field_ = nullptr;
+  mutable bison::field_cache parents_field_;
+  mutable bison::field_cache sizes_field_;
+  mutable bison::field_cache colors_field_;
+  mutable bison::field_cache labels_field_;
+  mutable bison::field_cache details_field_;
+  mutable bison::field_cache selected_field_;
+  mutable bison::field_cache padding_field_;
+  mutable bison::field_cache headers_field_;
 };
 
 // ── Plot (ImPlot) ────────────────────────────────────────────────────────────
@@ -2019,18 +2009,18 @@ class ui_plot : public cloneable_ui_element<ui_plot> {
   }
 
  private:
-  mutable bison::field* title_field_ = nullptr;
-  mutable bison::field* flags_field_ = nullptr;
-  mutable bison::field* x_label_field_ = nullptr;
-  mutable bison::field* y_label_field_ = nullptr;
-  mutable bison::field* x_flags_field_ = nullptr;
-  mutable bison::field* y_flags_field_ = nullptr;
-  mutable bison::field* x_min_field_ = nullptr;
-  mutable bison::field* x_max_field_ = nullptr;
-  mutable bison::field* y_min_field_ = nullptr;
-  mutable bison::field* y_max_field_ = nullptr;
-  mutable bison::field* legend_location_field_ = nullptr;
-  mutable bison::field* legend_flags_field_ = nullptr;
+  mutable bison::field_cache title_field_;
+  mutable bison::field_cache flags_field_;
+  mutable bison::field_cache x_label_field_;
+  mutable bison::field_cache y_label_field_;
+  mutable bison::field_cache x_flags_field_;
+  mutable bison::field_cache y_flags_field_;
+  mutable bison::field_cache x_min_field_;
+  mutable bison::field_cache x_max_field_;
+  mutable bison::field_cache y_min_field_;
+  mutable bison::field_cache y_max_field_;
+  mutable bison::field_cache legend_location_field_;
+  mutable bison::field_cache legend_flags_field_;
 };
 
 /// @brief Shared C++ type for PlotLine, PlotScatter, PlotStairs, and
@@ -2049,9 +2039,9 @@ class ui_plot_xy_series : public cloneable_ui_element<ui_plot_xy_series> {
   const std::vector<float>* ys() const { return cached_vector_field<float>(ys_field_, bison::key_t{"ys"}); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* xs_field_ = nullptr;
-  mutable bison::field* ys_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache xs_field_;
+  mutable bison::field_cache ys_field_;
 };
 
 class ui_plot_stems : public cloneable_ui_element<ui_plot_stems> {
@@ -2068,10 +2058,10 @@ class ui_plot_stems : public cloneable_ui_element<ui_plot_stems> {
   float ref(float def = 0.0f) const { return cached_field_or<float>(ref_field_, bison::key_t{"ref"}, def); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* xs_field_ = nullptr;
-  mutable bison::field* ys_field_ = nullptr;
-  mutable bison::field* ref_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache xs_field_;
+  mutable bison::field_cache ys_field_;
+  mutable bison::field_cache ref_field_;
 };
 
 class ui_plot_shaded : public cloneable_ui_element<ui_plot_shaded> {
@@ -2089,11 +2079,11 @@ class ui_plot_shaded : public cloneable_ui_element<ui_plot_shaded> {
   float ref(float def = 0.0f) const { return cached_field_or<float>(ref_field_, bison::key_t{"ref"}, def); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* xs_field_ = nullptr;
-  mutable bison::field* ys_field_ = nullptr;
-  mutable bison::field* ys2_field_ = nullptr;
-  mutable bison::field* ref_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache xs_field_;
+  mutable bison::field_cache ys_field_;
+  mutable bison::field_cache ys2_field_;
+  mutable bison::field_cache ref_field_;
 };
 
 /// @brief Shared C++ type for PlotBars and PlotBarsH -- identical fields;
@@ -2114,10 +2104,10 @@ class ui_plot_bars : public cloneable_ui_element<ui_plot_bars> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* xs_field_ = nullptr;
-  mutable bison::field* ys_field_ = nullptr;
-  mutable bison::field* bar_size_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache xs_field_;
+  mutable bison::field_cache ys_field_;
+  mutable bison::field_cache bar_size_field_;
 };
 
 class ui_plot_histogram : public cloneable_ui_element<ui_plot_histogram> {
@@ -2147,13 +2137,13 @@ class ui_plot_histogram : public cloneable_ui_element<ui_plot_histogram> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* values_field_ = nullptr;
-  mutable bison::field* bins_field_ = nullptr;
-  mutable bison::field* cumulative_field_ = nullptr;
-  mutable bison::field* density_field_ = nullptr;
-  mutable bison::field* range_min_field_ = nullptr;
-  mutable bison::field* range_max_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache values_field_;
+  mutable bison::field_cache bins_field_;
+  mutable bison::field_cache cumulative_field_;
+  mutable bison::field_cache density_field_;
+  mutable bison::field_cache range_min_field_;
+  mutable bison::field_cache range_max_field_;
 };
 
 class ui_plot_histogram2d : public cloneable_ui_element<ui_plot_histogram2d> {
@@ -2175,11 +2165,11 @@ class ui_plot_histogram2d : public cloneable_ui_element<ui_plot_histogram2d> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* xs_field_ = nullptr;
-  mutable bison::field* ys_field_ = nullptr;
-  mutable bison::field* x_bins_field_ = nullptr;
-  mutable bison::field* y_bins_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache xs_field_;
+  mutable bison::field_cache ys_field_;
+  mutable bison::field_cache x_bins_field_;
+  mutable bison::field_cache y_bins_field_;
 };
 
 class ui_plot_heatmap : public cloneable_ui_element<ui_plot_heatmap> {
@@ -2213,17 +2203,17 @@ class ui_plot_heatmap : public cloneable_ui_element<ui_plot_heatmap> {
   float y_max(float def = 1.0f) const { return cached_field_or<float>(y_max_field_, bison::key_t{"y_max"}, def); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* values_field_ = nullptr;
-  mutable bison::field* rows_field_ = nullptr;
-  mutable bison::field* cols_field_ = nullptr;
-  mutable bison::field* scale_min_field_ = nullptr;
-  mutable bison::field* scale_max_field_ = nullptr;
-  mutable bison::field* format_field_ = nullptr;
-  mutable bison::field* x_min_field_ = nullptr;
-  mutable bison::field* x_max_field_ = nullptr;
-  mutable bison::field* y_min_field_ = nullptr;
-  mutable bison::field* y_max_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache values_field_;
+  mutable bison::field_cache rows_field_;
+  mutable bison::field_cache cols_field_;
+  mutable bison::field_cache scale_min_field_;
+  mutable bison::field_cache scale_max_field_;
+  mutable bison::field_cache format_field_;
+  mutable bison::field_cache x_min_field_;
+  mutable bison::field_cache x_max_field_;
+  mutable bison::field_cache y_min_field_;
+  mutable bison::field_cache y_max_field_;
 };
 
 class ui_plot_pie_chart : public cloneable_ui_element<ui_plot_pie_chart> {
@@ -2256,14 +2246,14 @@ class ui_plot_pie_chart : public cloneable_ui_element<ui_plot_pie_chart> {
   }
 
  private:
-  mutable bison::field* labels_field_ = nullptr;
-  mutable bison::field* values_field_ = nullptr;
-  mutable bison::field* x_field_ = nullptr;
-  mutable bison::field* y_field_ = nullptr;
-  mutable bison::field* radius_field_ = nullptr;
-  mutable bison::field* normalize_field_ = nullptr;
-  mutable bison::field* label_fmt_field_ = nullptr;
-  mutable bison::field* angle0_field_ = nullptr;
+  mutable bison::field_cache labels_field_;
+  mutable bison::field_cache values_field_;
+  mutable bison::field_cache x_field_;
+  mutable bison::field_cache y_field_;
+  mutable bison::field_cache radius_field_;
+  mutable bison::field_cache normalize_field_;
+  mutable bison::field_cache label_fmt_field_;
+  mutable bison::field_cache angle0_field_;
 };
 
 class ui_plot_text : public cloneable_ui_element<ui_plot_text> {
@@ -2285,11 +2275,11 @@ class ui_plot_text : public cloneable_ui_element<ui_plot_text> {
   }
 
  private:
-  mutable bison::field* text_field_ = nullptr;
-  mutable bison::field* x_field_ = nullptr;
-  mutable bison::field* y_field_ = nullptr;
-  mutable bison::field* offset_x_field_ = nullptr;
-  mutable bison::field* offset_y_field_ = nullptr;
+  mutable bison::field_cache text_field_;
+  mutable bison::field_cache x_field_;
+  mutable bison::field_cache y_field_;
+  mutable bison::field_cache offset_x_field_;
+  mutable bison::field_cache offset_y_field_;
 };
 
 class ui_plot_inf_lines : public cloneable_ui_element<ui_plot_inf_lines> {
@@ -2309,9 +2299,9 @@ class ui_plot_inf_lines : public cloneable_ui_element<ui_plot_inf_lines> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* values_field_ = nullptr;
-  mutable bison::field* horizontal_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache values_field_;
+  mutable bison::field_cache horizontal_field_;
 };
 
 // ── Plot3D (ImPlot3D) ────────────────────────────────────────────────────────
@@ -2353,14 +2343,14 @@ class ui_plot3d : public cloneable_ui_element<ui_plot3d> {
   }
 
  private:
-  mutable bison::field* title_field_ = nullptr;
-  mutable bison::field* x_label_field_ = nullptr;
-  mutable bison::field* y_label_field_ = nullptr;
-  mutable bison::field* z_label_field_ = nullptr;
-  mutable bison::field* flags_field_ = nullptr;
-  mutable bison::field* x_flags_field_ = nullptr;
-  mutable bison::field* y_flags_field_ = nullptr;
-  mutable bison::field* z_flags_field_ = nullptr;
+  mutable bison::field_cache title_field_;
+  mutable bison::field_cache x_label_field_;
+  mutable bison::field_cache y_label_field_;
+  mutable bison::field_cache z_label_field_;
+  mutable bison::field_cache flags_field_;
+  mutable bison::field_cache x_flags_field_;
+  mutable bison::field_cache y_flags_field_;
+  mutable bison::field_cache z_flags_field_;
 };
 
 /// @brief Shared C++ type for Plot3DLine, Plot3DScatter, Plot3DTriangle, and
@@ -2380,10 +2370,10 @@ class ui_plot3d_xyz_series : public cloneable_ui_element<ui_plot3d_xyz_series> {
   const std::vector<float>* zs() const { return cached_vector_field<float>(zs_field_, bison::key_t{"zs"}); }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* xs_field_ = nullptr;
-  mutable bison::field* ys_field_ = nullptr;
-  mutable bison::field* zs_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache xs_field_;
+  mutable bison::field_cache ys_field_;
+  mutable bison::field_cache zs_field_;
 };
 
 class ui_plot3d_surface : public cloneable_ui_element<ui_plot3d_surface> {
@@ -2412,14 +2402,14 @@ class ui_plot3d_surface : public cloneable_ui_element<ui_plot3d_surface> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* xs_field_ = nullptr;
-  mutable bison::field* ys_field_ = nullptr;
-  mutable bison::field* zs_field_ = nullptr;
-  mutable bison::field* x_count_field_ = nullptr;
-  mutable bison::field* y_count_field_ = nullptr;
-  mutable bison::field* scale_min_field_ = nullptr;
-  mutable bison::field* scale_max_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache xs_field_;
+  mutable bison::field_cache ys_field_;
+  mutable bison::field_cache zs_field_;
+  mutable bison::field_cache x_count_field_;
+  mutable bison::field_cache y_count_field_;
+  mutable bison::field_cache scale_min_field_;
+  mutable bison::field_cache scale_max_field_;
 };
 
 class ui_plot3d_mesh : public cloneable_ui_element<ui_plot3d_mesh> {
@@ -2439,11 +2429,11 @@ class ui_plot3d_mesh : public cloneable_ui_element<ui_plot3d_mesh> {
   }
 
  private:
-  mutable bison::field* label_field_ = nullptr;
-  mutable bison::field* xs_field_ = nullptr;
-  mutable bison::field* ys_field_ = nullptr;
-  mutable bison::field* zs_field_ = nullptr;
-  mutable bison::field* indices_field_ = nullptr;
+  mutable bison::field_cache label_field_;
+  mutable bison::field_cache xs_field_;
+  mutable bison::field_cache ys_field_;
+  mutable bison::field_cache zs_field_;
+  mutable bison::field_cache indices_field_;
 };
 
 class ui_plot3d_text : public cloneable_ui_element<ui_plot3d_text> {
@@ -2469,13 +2459,13 @@ class ui_plot3d_text : public cloneable_ui_element<ui_plot3d_text> {
   }
 
  private:
-  mutable bison::field* text_field_ = nullptr;
-  mutable bison::field* x_field_ = nullptr;
-  mutable bison::field* y_field_ = nullptr;
-  mutable bison::field* z_field_ = nullptr;
-  mutable bison::field* angle_field_ = nullptr;
-  mutable bison::field* offset_x_field_ = nullptr;
-  mutable bison::field* offset_y_field_ = nullptr;
+  mutable bison::field_cache text_field_;
+  mutable bison::field_cache x_field_;
+  mutable bison::field_cache y_field_;
+  mutable bison::field_cache z_field_;
+  mutable bison::field_cache angle_field_;
+  mutable bison::field_cache offset_x_field_;
+  mutable bison::field_cache offset_y_field_;
 };
 
 // ── Text editor ──────────────────────────────────────────────────────────────
@@ -2517,13 +2507,13 @@ class ui_text_editor : public cloneable_ui_element<ui_text_editor> {
   int32_t goto_length(int32_t def = 0) const { return get_as<int32_t>(bison::key_t{"goto_length"}, def); }
 
  private:
-  mutable bison::field* file_path_field_ = nullptr;
-  mutable bison::field* language_field_ = nullptr;
-  mutable bison::field* read_only_field_ = nullptr;
-  mutable bison::field* wish_ui_schema_field_ = nullptr;
-  mutable bison::field* auto_scroll_field_ = nullptr;
-  mutable bison::field* breakpoint_lines_field_ = nullptr;
-  mutable bison::field* current_line_field_ = nullptr;
+  mutable bison::field_cache file_path_field_;
+  mutable bison::field_cache language_field_;
+  mutable bison::field_cache read_only_field_;
+  mutable bison::field_cache wish_ui_schema_field_;
+  mutable bison::field_cache auto_scroll_field_;
+  mutable bison::field_cache breakpoint_lines_field_;
+  mutable bison::field_cache current_line_field_;
 };
 
 } // namespace bdg::wish

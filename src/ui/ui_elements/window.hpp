@@ -178,14 +178,14 @@ class window : public cloneable_ui_element<window, ui_root> {
 
  private:
   mutable desktop_maximize_state maximize_;
-  mutable bison::field* closable_field_ = nullptr;
-  mutable bison::field* flags_field_ = nullptr;
-  mutable bison::field* title_field_ = nullptr;
-  mutable bison::field* modal_field_ = nullptr;
-  mutable bison::field* pos_x_field_ = nullptr;
-  mutable bison::field* pos_y_field_ = nullptr;
-  mutable bison::field* dock_target_field_ = nullptr;
-  mutable bison::field* focus_request_field_ = nullptr;
+  mutable bison::field_cache closable_field_;
+  mutable bison::field_cache flags_field_;
+  mutable bison::field_cache title_field_;
+  mutable bison::field_cache modal_field_;
+  mutable bison::field_cache pos_x_field_;
+  mutable bison::field_cache pos_y_field_;
+  mutable bison::field_cache dock_target_field_;
+  mutable bison::field_cache focus_request_field_;
 
   mutable bool modal_opened_ = false;
   mutable std::optional<bool> was_collapsed_;

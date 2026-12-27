@@ -164,32 +164,26 @@ that needs to access session data across calls must hold a `sync_session_ptr`
 `ui_element` walks its own tree 1-3x per frame (measure, arrange, render), so
 a `findField()`/`get_as()`/`as()` call on a field read on (nearly) every node
 in one of those passes runs at real volume — even though `findField()` is
-already O(1) via `field_lookup_`, a warm `unordered_map` lookup still costs
-more than a plain member read at that call volume. **Prefer caching the
-`field*` pointer**, not the field's value, as a `mutable bison::field*`
-member on `ui_element` (see `class_key()`/`visible()`/`path()`/`wish_id()`/
-`font_path()`/`font_size()`/`highlight()`/`profiler_marker()` in
-`src/ui/ui_element.hpp`):
+already O(1) via `field_lookup_`, a hash lookup still costs more than a plain
+member read at that call volume. **Give such a field a `mutable
+bison::field_cache` member** on `ui_element` (see `class_key()`/`visible()`/
+`path()`/`wish_id()`/`font_path()`/`font_size()`/`highlight()`/
+`profiler_marker()` in `src/ui/ui_element.hpp`):
 
-- `bison::dynamic` never erases a *named*-key field once created — the only
-  erase paths (`erase(size_t)`, `clear()` in `bison_object.hpp`) operate
-  strictly on the numeric/array-index range, never on named keys like
-  `"visible"_key` or `dynamic::CLASS`.
-- `fields_` is a node-based `std::map<key_t, field>` — inserting/erasing
-  *other* keys never invalidates pointers/references to existing elements.
-- So once a named field exists, its `field*` is stable for the object's
-  lifetime. Reading through the cached pointer (`->is<T>()`/`->as<T>()`)
-  always observes the live value — **no invalidation logic needed**, no
-  matter how many of `dynamic`'s independent, non-virtual write paths
-  (`operator[](key_t)`, `as<T>()`, `addField()`, direct `field*` mutation)
-  touch the field. Caching the field's *value* instead would go stale, since
-  none of those write paths are virtual or funnel through one choke point.
-- The only edge case: a field that doesn't exist yet at first read. The
-  cache stays null and falls back to a default; re-attempt `findField()` on
-  each access while still null, then freeze permanently once found.
+- It holds the field's *address*, not its value: a named field is never erased
+  and `fields_` is a node-based map, so the address is stable for the object's
+  lifetime and reading through it always observes the live value. Caching the
+  *value* instead would go stale, since none of `dynamic`'s write paths
+  (`operator[](key_t)`, `as<T>()`, `addField()`, direct `field*` mutation) are
+  virtual or funnel through one choke point.
+- It also remembers that a field is **missing**, which is what most optional
+  fields are on most nodes, and looks again once the object may have gained it.
+  Do not go back to a plain `field*` that stays null until the field exists:
+  those repeated lookups were 20% of a frame with a large tree.
+- **No invalidation logic is needed** in either case.
 
 Use `ui_element::cached_field()`/`cached_field_or<T>()` to write a new
-accessor without hand-rolling the pattern — add one `mutable bison::field*`
+accessor without hand-rolling the pattern — add one `mutable bison::field_cache`
 member and a one-line accessor:
 
 ```cpp
@@ -216,7 +210,7 @@ warrants) its own subclass for other reasons — not as the default answer to
 
 For a field whose *stored type* varies by widget (e.g. `"width"`/`"height"`
 are `float` on most widgets but `int32_t` literals on window/dockspace),
-share one `mutable field*` cache member across multiple typed accessors
+share one `mutable bison::field_cache` member across multiple typed accessors
 instead of introducing per-widget-type subclasses — the cache holds the
 field's *location*, not its type, so each accessor can read it as whatever
 type that particular node actually stores (see `width()`/`width_i()` in
