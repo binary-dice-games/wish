@@ -713,9 +713,18 @@ special case instead: `Table`'s renderer excludes it from column layout and
 opens it on a right-click anywhere on that row (see `TableRow` below), since
 a cell's `Label` content has no stable item id of its own to attach to.
 Children should be `MenuItem`, `Menu` (submenu), or `Separator` elements,
-rendered inside the popup exactly as they would inside a `MenuBar`. No
-fields, no events of its own — its `MenuItem` children fire `clicked` the
-same as they would inside a `Menu`.
+rendered inside the popup exactly as they would inside a `MenuBar`. Its
+`MenuItem` children fire `clicked` the same as they would inside a `Menu`.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `lazy` | `bool` | `false` | The application fills the menu when it is asked for, instead of building every item in advance (a long list whose rows all have a menu). |
+
+**Event:** `opening` (`lazy` only, no payload): the user asked for the menu.
+Set its `children` in response; the menu opens on the next frame it has any.
+Without an answer within two seconds, or after another click, it does not
+open. Items may stay from the last time, in which case the menu opens at once
+and the answer replaces them.
 
 #### `Shortcut`
 An invisible keyboard binding, for keys with no visible control (e.g. `F1`

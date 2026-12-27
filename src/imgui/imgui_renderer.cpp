@@ -25,6 +25,7 @@
 #include <imgui/themes/themes.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -190,23 +191,19 @@ theme_fn find_theme(const std::string& name) {
 // imgui_renderer.hpp so imgui_ui_renderer.cpp can reuse it (e.g. Image's
 // "tint" field).
 ImVec4 parse_hex_color(const std::string& s) {
-  if (s.size() < 7 || s[0] != '#')
+  if ((s.size() != 7 && s.size() != 9) || s[0] != '#')
     return ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
-  try {
-    std::string hex = s.substr(1);
-    if (hex.size() == 6)
-      hex += "FF";
-    if (hex.size() != 8)
-      return ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
-    unsigned long val = std::stoul(hex, nullptr, 16);
-    return ImVec4(
-        static_cast<float>((val >> 24) & 0xFF) / 255.0f,
-        static_cast<float>((val >> 16) & 0xFF) / 255.0f,
-        static_cast<float>((val >> 8) & 0xFF) / 255.0f,
-        static_cast<float>((val) & 0xFF) / 255.0f);
-  } catch (...) {
+  uint32_t val = 0;
+  const char* end = s.data() + s.size();
+  if (auto [ptr, ec] = std::from_chars(s.data() + 1, end, val, 16); ec != std::errc{} || ptr != end)
     return ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
-  }
+  if (s.size() == 7)
+    val = (val << 8) | 0xFFu;
+  return ImVec4(
+      static_cast<float>((val >> 24) & 0xFF) / 255.0f,
+      static_cast<float>((val >> 16) & 0xFF) / 255.0f,
+      static_cast<float>((val >> 8) & 0xFF) / 255.0f,
+      static_cast<float>((val) & 0xFF) / 255.0f);
 }
 
 // Apply all fields from sd into style, returning whether the resolved theme
@@ -905,6 +902,27 @@ std::optional<ImVec2> imgui_renderer::claim_cascade_slot(const char* imgui_name,
 ImVec2 imgui_renderer::texture_size(const std::string& src) const {
   (void)src;
   return ImVec2(0.0f, 0.0f);
+}
+
+std::string imgui_renderer::resolve_image_path(const context& s, const std::string& src) {
+  static const std::vector<std::string> kImageExtensions{"png", "jpg", "jpeg", "bmp", "gif", "webp", "tga"};
+  const auto resolve = [&] {
+    return file_service::resolve_or_fetch(
+               src, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, kImageExtensions)
+        .string();
+  };
+  // A URL resolves to nothing until its download ends, so it is asked again
+  // every time; a file path resolves the same way for the same sandbox.
+  if (src.starts_with("http://") || src.starts_with("https://"))
+    return resolve();
+  if (image_paths_.size() >= kMaxImagePathDirs && !image_paths_.contains(s.resource_dir.native()))
+    image_paths_.clear();
+  auto& paths = image_paths_[s.resource_dir.native()][s.allow_absolute_paths ? 1 : 0];
+  if (auto it = paths.find(src); it != paths.end())
+    return it->second;
+  if (paths.size() >= kMaxImagePaths)
+    paths.clear();
+  return paths.emplace(src, resolve()).first->second;
 }
 
 ImTextureID imgui_renderer::get_or_load_texture(const std::string& src, const std::filesystem::path& resource_dir,

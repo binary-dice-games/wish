@@ -12,10 +12,13 @@
 #ifdef WISH_IMGUI_ENABLED
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <memory_resource>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -392,28 +395,27 @@ natural_size measure_node(imgui_renderer& r, const ui_element& node, const conte
     return {0.0f, 0.0f};
   }
 
+  const auto& tbl = measure_dispatch_fns();
+  auto it = tbl.find(node.class_key().id);
+  if (it == tbl.end()) {
+    // Unregistered class: this node's own real, last-rendered size (see
+    // ui_element::last_rendered_size()'s doc comment) -- {0,0} only for a
+    // node that has genuinely never been rendered yet, self-correcting the
+    // very next frame once it has. Its children are not measured: whether
+    // they are shown at all (a closed menu, a collapsed TreeNode, an inactive
+    // tab) is only known when it renders, and a nested Layout that does
+    // render measures itself in ensure_arranged().
+    const natural_size sz = node.last_rendered_size();
+    node.set_measured_size(sz, ImGui::GetFrameCount());
+    return sz;
+  }
+
   const std::string* profiler_marker = node.profiler_marker();
   BISON_TRACE_SCOPE(profiler_marker ? profiler_marker->c_str() : nullptr);
 
   ImFont* font = resolve_element_font(r, node, s);
   ImGui::PushFont(font);
-
-  auto cls = node.class_key();
-  natural_size sz{0.0f, 0.0f};
-  const auto& tbl = measure_dispatch_fns();
-  auto it = tbl.find(cls.id);
-  if (it != tbl.end()) {
-    sz = it->second(r, node, s);
-  } else {
-    // Unregistered class: this node's own real, last-rendered size (see
-    // ui_element::last_rendered_size()'s doc comment) -- {0,0} only for a
-    // node that has genuinely never been rendered yet, self-correcting the
-    // very next frame once it has. Still recurse so any nested Layout gets
-    // a fresh stash for its own self-heal regardless.
-    sz = node.last_rendered_size();
-    node.for_each_child_ordered([&](key_t, ui_element& child) { measure_node(r, child, s); });
-  }
-
+  const natural_size sz = it->second(r, node, s);
   ImGui::PopFont();
   node.set_measured_size(sz, ImGui::GetFrameCount());
   return sz;
@@ -440,7 +442,10 @@ static void arrange_vertical_layout(imgui_renderer& r, const ui_element& node, I
     bool is_spring;
     float spring_weight;
   };
-  std::vector<child_info> children;
+  // Runs per layout per frame: no heap allocation for the usual child count.
+  std::array<std::byte, 1024> buffer;
+  std::pmr::monotonic_buffer_resource pool{buffer.data(), buffer.size()};
+  std::pmr::vector<child_info> children{&pool};
   children.reserve(node.resolved_child_count());
   float fixed_total = 0.0f;
   float stretch_weight_total = 0.0f;
@@ -520,7 +525,10 @@ static void arrange_horizontal_layout(imgui_renderer& r, const ui_element& node,
     bool is_spring;
     float spring_weight;
   };
-  std::vector<child_info> children;
+  // Runs per layout per frame: no heap allocation for the usual child count.
+  std::array<std::byte, 1024> buffer;
+  std::pmr::monotonic_buffer_resource pool{buffer.data(), buffer.size()};
+  std::pmr::vector<child_info> children{&pool};
   children.reserve(node.resolved_child_count());
   float fixed_total = 0.0f;
   float stretch_weight_total = 0.0f;
@@ -697,12 +705,9 @@ bool ensure_arranged(imgui_renderer& r, const ui_element& node, const context& s
   int frame = ImGui::GetFrameCount();
   if (node.is_arrange_fresh(frame))
     return true;
-  // An enclosing Window/modal's own unconditional top-level measure_node()
-  // call (imgui_ui_renderer.cpp's render_window()) already primed this
-  // subtree's measured_size stash earlier this frame -- only arrange_node()
-  // still needs to run, since Window has no arrange_dispatch_fns() entry
-  // and so never arranges descendants itself. Re-measuring here would
-  // redundantly re-walk the whole subtree a second time every frame.
+  // An enclosing layout's measure pass may already have reached this node
+  // this frame (e.g. a layout inside a Splitter pane) -- then only
+  // arrange_node() still needs to run.
   if (!node.is_measure_fresh(frame))
     measure_node(r, node, s);
   arrange_node(r, node, ImGui::GetCursorPos(), ImGui::GetContentRegionAvail(), s);

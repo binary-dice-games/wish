@@ -951,6 +951,10 @@ def test_saving_shows_confirmation(wish_ui):
   not select the row; a raw `mouse.move()`, ~300 ms pause, then
   `mouse.click(x, y, delay=60)` at that rect's center did, confirmed by
   polling the panel's "Selected: ..." label.
+- **Only what is in view has a current rect.** Tree nodes, table
+  rows and tiles of a `WrapLayout` that are scrolled out of view
+  are not drawn, so what is inside them (cells, a tile's caption) has no
+  current rect. Scroll them into view first.
 - **A plain, undelayed `click(path)` on a `git`-module `TableRow` (the
   invisible row-spanning `Selectable` in `render_table()`'s row loop, not
   a real `Selectable`/`Button` widget) frequently fails to register at

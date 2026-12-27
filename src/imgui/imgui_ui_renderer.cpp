@@ -8,6 +8,7 @@
 /// matching the render_fn typedef in imgui_renderer.cpp.
 #include "imgui_ui_renderer.hpp"
 
+#include "imgui_clip.hpp"
 #include "imgui_dock_layout.hpp"
 #include "imgui_icon_widgets.hpp"
 #include "imgui_keyboard.hpp"
@@ -1085,14 +1086,12 @@ void render_color_edit(imgui_renderer&, const ui_element& node0, const context& 
 }
 
 /// @brief Texture for image path @p src, or a null id when it is rejected by
-/// the session sandbox (file_service::resolve_or_fetch()) or fails to load.
+/// the session sandbox (imgui_renderer::resolve_image_path()) or fails to load.
 static ImTextureID load_image_texture(imgui_renderer& r, const context& s, const std::string& src) {
-  static const std::vector<std::string> kImageExtensions{"png", "jpg", "jpeg", "bmp", "gif", "webp", "tga"};
-  auto full_path = file_service::resolve_or_fetch(
-      src, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, kImageExtensions);
+  const std::string full_path = r.resolve_image_path(s, src);
   if (full_path.empty())
     return ImTextureID{};
-  return r.get_or_load_texture(full_path.string(), s.resource_dir, &s.embedded_crc32s);
+  return r.get_or_load_texture(full_path, s.resource_dir, &s.embedded_crc32s);
 }
 
 static ImTextureID load_icon_texture(imgui_renderer& r, const context& s, const std::string& icon) {
@@ -1909,7 +1908,53 @@ void render_menu_button(imgui_renderer& r, const ui_element& node0, const contex
   }
 }
 
-void render_context_menu(imgui_renderer& r, const ui_element& node, const context& s) {
+/// @brief Opens @p menu as the ImGui popup @p id: right away, or, for a
+/// "lazy" menu, once the application has answered "opening" with its items.
+static void open_context_menu(const ui_context_menu& menu, ImGuiID id, const context& s) {
+  if (!menu.lazy()) {
+    ImGui::OpenPopup(id);
+    return;
+  }
+  // Long enough for a slow client, short enough not to pop up out of nowhere.
+  constexpr double kLazyMenuTimeout = 2.0;
+  menu.request_open(ImGui::GetTime() + kLazyMenuTimeout);
+  enqueue_event(s, menu.wish_id(), "opening"_key, dynamic{});
+  s.dirty.store(kDirtySettleFrames, std::memory_order_release);
+}
+
+/// @brief Body of render_context_menu() for a "lazy" menu.
+static void render_lazy_context_menu(imgui_renderer& r, const ui_context_menu& menu, const context& s) {
+  // The preceding item, as for BeginPopupContextItem().
+  const ImGuiID id = ImGui::GetItemID();
+  if (id == 0)
+    return;
+  if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) &&
+      ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup)) {
+    open_context_menu(menu, id, s);
+  } else if (menu.open_requested()) {
+    // Any other click, or no answer in time, drops the request.
+    if (!menu.open_requested_at(ImGui::GetTime()) || ImGui::IsMouseClicked(ImGuiMouseButton_Left) ||
+        ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+      menu.clear_open_request();
+    } else if (menu.has_children()) {
+      menu.clear_open_request();
+      ImGui::OpenPopup(id);
+    }
+  }
+  if (begin_popup_by_id(id)) {
+    if (ImGui::IsWindowAppearing())
+      s.dirty.store(kDirtySettleFrames, std::memory_order_release);
+    render_children(r, menu, s);
+    ImGui::EndPopup();
+  }
+}
+
+void render_context_menu(imgui_renderer& r, const ui_element& node0, const context& s) {
+  const auto& node = static_cast<const ui_context_menu&>(node0);
+  if (node.lazy()) {
+    render_lazy_context_menu(r, node, s);
+    return;
+  }
   // BeginPopupContextItem(NULL) both detects the right-click (on the last
   // ImGui item drawn -- normally the previous sibling in this node's own
   // parent, or the row Selectable when render_table() invokes this out of
@@ -2014,6 +2059,26 @@ void render_tree_node(imgui_renderer& r, const ui_element& node0, const context&
   bool want_open = node.open(false);
   bool leaf = node.leaf(false);
   bool selected = node.selected(false);
+  const bool row_buttons = node.row_buttons(false);
+  auto render_sub_tree = [&] {
+    node.for_each_child_ordered([&](bison::key_t, ui_element& child) {
+      if (child.class_key() != "ContextMenu"_key && !(row_buttons && child.class_key() == "Button"_key))
+        r.render_node(child, s);
+    });
+    ImGui::TreePop();
+  };
+
+  // A row scrolled out of view only reserves its place; its sub-tree goes on.
+  const vec2f metric = clip_metric();
+  if (node.can_skip_row(want_open, leaf, selected, metric) && is_off_screen(node.row_size().y)) {
+    ImGui::Dummy(ImVec2(node.row_size().x, node.row_size().y));
+    if (!leaf && node.was_open()) {
+      push_skipped_tree_node(node.row_id());
+      render_sub_tree();
+    }
+    return;
+  }
+  const ImVec2 row_start = ImGui::GetCursorScreenPos();
 
   // ImGui owns the open state, seeded once from the field; a later change to
   // the field (the application expanding/collapsing the node) is forced in.
@@ -2039,7 +2104,6 @@ void render_tree_node(imgui_renderer& r, const ui_element& node0, const context&
   // row_buttons: Button children right-aligned on this row. They overlap
   // the node's row: AllowOverlap lets them take the hover (and the click)
   // instead of the node, and the label is drawn by hand, clipped before them.
-  const bool row_buttons = node.row_buttons(false);
   std::vector<const ui_element*> buttons;
   if (row_buttons) {
     flags |= ImGuiTreeNodeFlags_SpanAvailWidth;
@@ -2057,8 +2121,10 @@ void render_tree_node(imgui_renderer& r, const ui_element& node0, const context&
   if (!buttons.empty())
     ImGui::SetNextItemAllowOverlap();
   bool is_open = ImGui::TreeNodeEx(manual_label ? "##node" : label.c_str(), flags);
+  const ImGuiID row_id = ImGui::GetItemID();
   const ImVec2 row_min = ImGui::GetItemRectMin();
   const ImVec2 row_max = ImGui::GetItemRectMax();
+  float row_right = row_max.x;
   // Each row button is as tall as the row: square when icon-only, else as
   // wide as its icon and label with that same padding.
   const float button_size = row_max.y - row_min.y;
@@ -2137,10 +2203,15 @@ void render_tree_node(imgui_renderer& r, const ui_element& node0, const context&
           ImGui::GetStyleColorVec4(ImGuiCol_Text));
       ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
     }
-    const bool clip = !buttons.empty();
+    // Only a label that does not fit is clipped: a clip rect of its own
+    // costs a draw call per row.
+    const float label_max = buttons_x - button_gap;
+    const bool clip =
+        !buttons.empty() && ImGui::GetCursorScreenPos().x + ImGui::CalcTextSize(label.c_str()).x > label_max;
     if (clip)
-      ImGui::PushClipRect(row_min, ImVec2(buttons_x - button_gap, row_max.y), true);
+      ImGui::PushClipRect(row_min, ImVec2(label_max, row_max.y), true);
     ImGui::TextUnformatted(label.c_str());
+    row_right = std::max(row_right, ImGui::GetItemRectMax().x);
     if (!text_color.empty())
       ImGui::PopStyleColor();
     if (clip)
@@ -2162,17 +2233,14 @@ void render_tree_node(imgui_renderer& r, const ui_element& node0, const context&
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
   }
-  auto is_row_button = [&](const ui_element& child) {
-    return row_buttons && child.class_key() == "Button"_key;
-  };
+  node.remember_row(
+      row_id,
+      leaf,
+      {row_right - row_start.x, ImGui::GetCursorScreenPos().y - row_start.y - ImGui::GetStyle().ItemSpacing.y},
+      metric);
 
-  if (is_open && !leaf) {
-    node.for_each_child_ordered([&](bison::key_t, ui_element& child) {
-      if (child.class_key() != "ContextMenu"_key && !is_row_button(child))
-        r.render_node(child, s);
-    });
-    ImGui::TreePop();
-  }
+  if (is_open && !leaf)
+    render_sub_tree();
 }
 
 void render_collapsing_header(imgui_renderer& r, const ui_element& node0, const context& s) {
@@ -2232,9 +2300,9 @@ void render_collapsing_header(imgui_renderer& r, const ui_element& node0, const 
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
     if (ImTextureID more = load_icon_texture(r, s, "res/icons/more.png")) {
       if (icon_button("##menu", more, ImGui::GetStyleColorVec4(ImGuiCol_Text), ImVec2(size, size)))
-        ImGui::OpenPopup(header_id);
+        open_context_menu(static_cast<const ui_context_menu&>(*context_menu), header_id, s);
     } else if (ImGui::Button("...##menu", ImVec2(size, size))) {
-      ImGui::OpenPopup(header_id);
+      open_context_menu(static_cast<const ui_context_menu&>(*context_menu), header_id, s);
     }
     ImGui::PopStyleColor();
     if (ImGui::IsItemHovered())
@@ -2277,19 +2345,26 @@ void render_combo(imgui_renderer&, const ui_element& node0, const context& s) {
   if (width != 0.0f)
     ImGui::SetNextItemWidth(width);
 
-  // Build per-frame vectors from the newline-separated items string.
-  std::vector<std::string> items;
-  std::string::size_type pos = 0, end;
-  while ((end = items_str.find('\n', pos)) != std::string::npos) {
-    items.push_back(items_str.substr(pos, end - pos));
-    pos = end + 1;
-  }
-  if (!items_str.empty())
-    items.push_back(items_str.substr(pos));
+  // The newline-separated items; a closed combo only needs the selected one.
+  auto for_each_item = [&items_str](auto&& fn) {
+    size_t pos = 0;
+    for (int i = 0; !items_str.empty(); ++i) {
+      const size_t end = items_str.find('\n', pos);
+      if (!fn(i, std::string_view{items_str}.substr(pos, end - pos)) || end == std::string::npos)
+        return;
+      pos = end + 1;
+    }
+  };
 
   int cur = sel;
   bool changed = false;
-  const char* preview = (cur >= 0 && cur < int(items.size())) ? items[size_t(cur)].c_str() : "";
+  std::string text; // of item `cur`; empty when out of range
+  for_each_item([&](int i, std::string_view item) {
+    if (i == cur)
+      text = item;
+    return i < cur;
+  });
+  const char* preview = text.c_str();
   // BeginCombo()/EndCombo() (not the Combo() convenience wrapper) so the
   // popup-opening transition can be observed directly below -- same idiom
   // render_menu() uses for BeginMenu()'s submenu popup.
@@ -2312,23 +2387,26 @@ void render_combo(imgui_renderer&, const ui_element& node0, const context& s) {
     // true exactly the frame this popup window starts appearing.
     if (ImGui::IsWindowAppearing())
       s.dirty.store(kDirtySettleFrames, std::memory_order_release);
-    for (int i = 0; i < int(items.size()); ++i) {
-      bool is_selected = (cur == i);
-      if (ImGui::Selectable(items[size_t(i)].c_str(), is_selected)) {
+    std::string label_buffer;
+    for_each_item([&](int i, std::string_view item) {
+      label_buffer = item;
+      const bool is_selected = (cur == i);
+      if (ImGui::Selectable(label_buffer.c_str(), is_selected)) {
         cur = i;
+        text = label_buffer;
         changed = true;
       }
       if (is_selected)
         ImGui::SetItemDefaultFocus();
-    }
+      return true;
+    });
     ImGui::EndCombo();
   }
   if (changed) {
     const_cast<ui_element&>(node0)["value"_key] = int32_t(cur);
     dynamic payload;
     payload["value"_key] = int32_t(cur);
-    if (cur >= 0 && cur < int(items.size()))
-      payload["text"_key] = items[size_t(cur)];
+    payload["text"_key] = text;
     enqueue_event(s, node.wish_id(), "changed"_key, std::move(payload));
   }
 }
@@ -2533,12 +2611,19 @@ void render_wrap_layout(imgui_renderer& r, const ui_element& node, const context
       // A tile: its children stacked in a plain group. A nested layout pass
       // (measure/arrange + a sized child window) would size the tile from
       // whatever ambient region it happened to inherit, not its cell.
+      // A tile scrolled out of view only reserves its place.
+      const vec2f metric = clip_metric(w);
+      if (const vec2f* size = child.clip_size(metric); size && is_off_screen(size->y)) {
+        ImGui::Dummy(ImVec2(size->x, size->y));
+        return;
+      }
       ImGui::BeginGroup();
       child.for_each_child_ordered([&](bison::key_t, ui_element& cell) {
         if (cell.visible())
           r.render_node(cell, s);
       });
       ImGui::EndGroup();
+      child.set_clip_size({ImGui::GetItemRectSize().x, ImGui::GetItemRectSize().y}, metric);
     } else {
       r.render_node(child, s);
     }
@@ -3098,6 +3183,24 @@ void render_table(imgui_renderer& r, const ui_element& node0, const context& s) 
     }
   }
 
+  // Rows out of view only reserve their height. The last one is always drawn:
+  // "auto_scroll" scrolls to the cursor after it.
+  const vec2f row_metric = clip_metric(ImGui::GetContentRegionAvail().x);
+  bool can_skip_rows = false;
+  const ui_element* last_row = nullptr;
+  node.for_each_child_ordered([&](bison::key_t, ui_element& child) {
+    if (child.class_key() == "TableRow"_key && child.visible())
+      last_row = &child;
+  });
+  // A row's height is known once the next one starts.
+  const ui_element* drawn_row = nullptr;
+  float drawn_row_top = 0.0f;
+  auto finish_drawn_row = [&] {
+    if (drawn_row)
+      drawn_row->set_clip_size({0.0f, table_row_top() - drawn_row_top}, row_metric);
+    drawn_row = nullptr;
+  };
+
   int32_t row_idx = 0;
   key_t pending_event{};
   int32_t pending_index = -1;
@@ -3128,7 +3231,22 @@ void render_table(imgui_renderer& r, const ui_element& node0, const context& s) 
 
         int32_t row_flags = child.flags(0);
         float min_h = child.min_height(0.0f);
+        if (row_idx == 1)
+          can_skip_rows = table_rows_can_be_skipped();
+        if (can_skip_rows && &child0 != last_row) {
+          const vec2f* size = child.clip_size(row_metric);
+          if (size && is_next_table_row_off_screen(size->y)) {
+            skip_table_row(ImGuiTableRowFlags(row_flags), size->y);
+            finish_drawn_row();
+            r.capture_hit_test_for_last_item(child);
+            ++row_idx;
+            return;
+          }
+        }
         ImGui::TableNextRow(ImGuiTableRowFlags(row_flags), min_h);
+        finish_drawn_row();
+        drawn_row = &child;
+        drawn_row_top = table_row_top();
         // "background_color": RowBg1 sits over the alternating RowBg0 stripe
         // and under the selection/hover highlight drawn below.
         const std::string row_bg =

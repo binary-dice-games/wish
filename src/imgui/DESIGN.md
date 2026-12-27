@@ -83,7 +83,10 @@ size).
 
 Every other class — `Label`, `Image`, `TreeNode`, `TabBar`, `Table`,
 `Button`, `Checkbox`, `ProgressBar`, `TextEditor`, `Plot`, and any future
-addition — has **no** entry. Its natural size instead comes from
+addition — has **no** entry, and measuring it does **not** visit its
+children: their sizes cannot change its own. A layout below it that is
+actually drawn measures itself (`ensure_arranged()`, below); one in a
+collapsed tree node or a closed menu costs nothing. Its natural size instead comes from
 `ui_element::last_rendered_size()`, this node's own real ImGui item rect
 from the last time it actually rendered (populated generically by
 `imgui_renderer::render_node()`'s post-dispatch rect capture, not per-class
@@ -332,17 +335,52 @@ above — `ui_element::is_arrange_fresh(current_frame)` comparing against
 the frame the stash was last written catches exactly this and forces a
 recompute rather than trusting a stale rect from whenever it last rendered.
 
+## Clipping
+
+ImGui clips drawing, not work: an item outside the window still costs its
+wish fields, layout and `ItemAdd()`. Three containers with possibly
+thousands of children therefore do not draw those out of view and advance
+the cursor by the size they had when last drawn (`imgui_clip.hpp`):
+
+| What | Skipped when | Size used |
+|---|---|---|
+| `TreeNode` row | its own row is (its open subtree is still visited) | the row's last size, forgotten when its open, leaf or selected state changes |
+| `TableRow` | it is out of view, in the table's own scroll region or the window's | the row's last height |
+| `VerticalLayout` in a `WrapLayout` | it is out of view | the tile's last size |
+
+The rules follow `ImGuiListClipper`: nothing is skipped while keyboard
+navigation looks for a target, and an item that is focused, active or has an
+open popup is drawn. A remembered size is only used for the font and width it
+was measured with (`clip_metric()`). A table's last row is always drawn
+(`auto_scroll` needs it), and so are all rows while columns fit themselves to
+their contents. An element that was never drawn has no size and is drawn once.
+
+## Lazy context menus
+
+A `ContextMenu` with `lazy` does not open on the click. The click enqueues
+`opening` and stores a request on the node (`ui_context_menu`); the popup
+opens on the first later frame the menu has children. The request expires
+after two seconds or with the next click, so a slow answer cannot open a menu
+the user has moved on from.
+
+## Image paths
+
+`resolve_image_path()` caches where each `src` was found, since looking a file
+up costs system calls and every icon is drawn every frame. Only the path is
+cached, per resource directory; the texture cache decides about reloading.
+URLs are not cached: their file can arrive later.
+
 ## Hook points
 
 `render_window()` (`imgui_ui_renderer.cpp`) calls `measure_node()` then
 `arrange_node(node, ImVec2(0,0), ImGui::GetContentRegionAvail(), s)`
 immediately before each of its two `render_children(r, node, s)` calls
 (the modal and non-modal paths). These two calls are **not** symmetric in
-how far they reach: `measure_node()`'s fallback for an unregistered class
-(`Window` has no `measure_dispatch_fns()` entry) unconditionally recurses
-into every descendant regardless of class, so this alone measures the
-*entire* subtree, every frame — `ui_element::is_measure_fresh()` is what
-that primes. `arrange_node()`, by contrast, only recurses through
+how far they reach: `Window` has no `measure_dispatch_fns()` entry, so
+`measure_node()` on it only stamps the window itself. Each top-level layout
+measures its subtree in its own `ensure_arranged()`, down to the first
+unregistered class on each path, and `ui_element::is_measure_fresh()` keeps
+nested layouts from doing it again. `arrange_node()` only recurses through
 `arrange_dispatch_fns()` entries (`VerticalLayout`/`HorizontalLayout`/
 `Splitter`/`Table`), and `Window` has none — it stamps its own rect and
 stops there. Descendant arranging is left entirely to each top-level
@@ -351,9 +389,7 @@ via ImGui's own live cursor rather than one managed algorithm the way a
 `VerticalLayout`'s children do. This is why `ensure_arranged()` (above)
 still needs its own `arrange_node()` call every time it isn't fresh, but
 can — and should — skip `measure_node()` whenever `is_measure_fresh()`
-says `render_window()`'s pass already covered it this frame; without that
-check, every top-level layout's subtree would be measured twice per
-frame (once by `render_window()`, once more by its own self-heal).
+says an enclosing layout already covered it this frame.
 `Window`'s own `width`/`height` (`ImGuiCond_FirstUseEver`, live user
 resize) stays completely outside this system — genuinely live ImGui/OS
 window state, correctly left alone. `TreeNode`/`TabBar`/`Splitter`'s own

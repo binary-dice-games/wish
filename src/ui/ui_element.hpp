@@ -111,6 +111,8 @@ struct layout_stash {
                          ///< avail.
   int arranged_frame = -1; ///< `ImGui::GetFrameCount()` at the last arrange
                             ///< write; -1 means "never arranged".
+  vec2f clip_size; ///< See `ui_element::clip_size()`.
+  vec2f clip_metric; ///< What `clip_size` is valid for.
 };
 
 /**
@@ -656,13 +658,23 @@ class ui_element : public bison::cloneable_dynamic<ui_element> {
   ///
   /// Lets `ensure_arranged()` (`src/imgui/imgui_layout.cpp`) skip a
   /// redundant `measure_node()` walk of this subtree when an enclosing
-  /// `Window`/modal's own unconditional top-level `measure_node()` call
-  /// already primed it earlier this frame -- only the `arrange_node()` call
-  /// still needs to run, since (unlike measure) `Window` has no
-  /// `arrange_dispatch_fns()` entry and so never arranges descendants
-  /// itself. See `src/imgui/DESIGN.md`'s "ensure_arranged() -- the
+  /// layout's own measure pass already reached it earlier this frame -- only
+  /// the `arrange_node()` call still needs to run. See `src/imgui/DESIGN.md`'s "ensure_arranged() -- the
   /// self-heal mechanism" section.
   bool is_measure_fresh(int current_frame) const { return layout_stash_.measured_frame == current_frame; }
+
+  /// @brief Size this table row or WrapLayout tile had when it was last
+  ///        drawn, or null when it was not drawn yet or under another
+  ///        @p metric (`clip_metric()`, `src/imgui/imgui_clip.hpp`).
+  const vec2f* clip_size(vec2f metric) const {
+    const bool valid = layout_stash_.clip_size.y > 0.0f && layout_stash_.clip_metric.x == metric.x &&
+        layout_stash_.clip_metric.y == metric.y;
+    return valid ? &layout_stash_.clip_size : nullptr;
+  }
+  void set_clip_size(vec2f size, vec2f metric) const {
+    layout_stash_.clip_size = size;
+    layout_stash_.clip_metric = metric;
+  }
 
  private:
   mutable bison::field* class_field_ = nullptr;
@@ -1272,6 +1284,27 @@ class ui_menu_item : public cloneable_ui_element<ui_menu_item> {
   mutable bison::field* copy_text_field_ = nullptr;
 };
 
+class ui_context_menu : public cloneable_ui_element<ui_context_menu> {
+ public:
+  using cloneable_ui_element::cloneable_ui_element;
+
+  /// @brief Whether the menu asks for its items ("opening" event) when it is
+  /// about to open, instead of having them all along.
+  bool lazy(bool def = false) const { return cached_field_or<bool>(lazy_field_, bison::key_t{"lazy"}, def); }
+
+  /// @brief Records that the user asked for a lazy menu, which opens once it
+  /// has children; the request lapses at time @p until (`ImGui::GetTime()`).
+  void request_open(double until) const { open_until_ = until; }
+  void clear_open_request() const { open_until_.reset(); }
+  bool open_requested() const { return open_until_.has_value(); }
+  /// @brief Whether a request exists that has not lapsed at time @p now.
+  bool open_requested_at(double now) const { return open_until_ && now <= *open_until_; }
+
+ private:
+  mutable bison::field* lazy_field_ = nullptr;
+  mutable std::optional<double> open_until_;
+};
+
 class ui_menu_button : public cloneable_ui_element<ui_menu_button> {
  public:
   using cloneable_ui_element::cloneable_ui_element;
@@ -1463,7 +1496,33 @@ class ui_tree_node : public cloneable_ui_element<ui_tree_node> {
     return true;
   }
 
+  // ── Skipping a row that is scrolled out of view ───────────────────────────
+
+  /// @brief Records the row as it was drawn: its ImGui id and its size
+  /// without the sub-tree, valid for @p metric (see `clip_metric()`).
+  void remember_row(uint32_t id, bool leaf, vec2f size, vec2f metric) const {
+    row_id_ = id;
+    row_leaf_ = leaf;
+    row_size_ = size;
+    row_metric_ = metric;
+  }
+  uint32_t row_id() const { return row_id_; }
+  vec2f row_size() const { return row_size_; }
+  /// @brief Open state of the node when it was last drawn.
+  bool was_open() const { return was_open_.value_or(false); }
+  /// @brief Whether the row, if out of view, can be left out: its size is
+  /// known for @p metric, and neither a new `open`, `leaf` or `selected` value nor a
+  /// scroll-into-view request waits to be handled.
+  bool can_skip_row(bool want_open, bool leaf, bool is_selected, vec2f metric) const {
+    return row_size_.y > 0.0f && row_metric_.x == metric.x && row_metric_.y == metric.y && seen_open_ == want_open &&
+        row_leaf_ == leaf && was_selected_ == is_selected && scroll_frames_ <= 0;
+  }
+
  private:
+  mutable uint32_t row_id_ = 0;
+  mutable bool row_leaf_ = false;
+  mutable vec2f row_size_;
+  mutable vec2f row_metric_;
   mutable bison::field* double_click_toggles_field_ = nullptr;
   mutable bison::field* label_field_ = nullptr;
   mutable bison::field* open_field_ = nullptr;

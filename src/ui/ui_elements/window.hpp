@@ -70,10 +70,11 @@ class window : public cloneable_ui_element<window, ui_root> {
 
   /// @brief True when @p request differs from the value seen on the
   /// previous call -- the frame render_window() should bring the window to
-  /// the front. The first call only records @p request (a window is
-  /// focused on appearing anyway), so it never triggers.
+  /// the front. Before the first call that value is 0: a window that was
+  /// hidden until now, and is shown with a request, must come to the front
+  /// of the tabs it is docked with.
   bool take_focus_request(int32_t request) const {
-    bool changed = seen_focus_request_.has_value() && *seen_focus_request_ != request;
+    bool changed = seen_focus_request_ != request;
     seen_focus_request_ = request;
     return changed;
   }
@@ -191,7 +192,7 @@ class window : public cloneable_ui_element<window, ui_root> {
   mutable std::optional<bool> was_docked_;
   mutable int32_t float_width_ = 0;
   mutable int32_t float_height_ = 0;
-  mutable std::optional<int32_t> seen_focus_request_;
+  mutable int32_t seen_focus_request_ = 0;
   mutable std::optional<std::pair<int32_t, int32_t>> seen_size_;
   mutable bool was_focused_ = false;
   mutable bool minimized_ = false;

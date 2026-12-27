@@ -208,11 +208,17 @@ void register_menu() {
         "right-clicked). Children should be MenuItem, Menu (submenu), or "
         "Separator elements, rendered inside the popup exactly as they would "
         "inside a MenuBar."));
+    (*proto)["lazy"_key] = false;
+    (*proto)["lazy"_key].addAttribute(attr<DisplayName>("Lazy"));
+    (*proto)["lazy"_key].addAttribute(attr<Description>(
+        "The menu asks for its items when the user opens it: it emits \"opening\" and "
+        "shows once it has children. Fill (or refill) it in that event's handler. Use "
+        "it for a menu on every row of a long list."));
     dynamic::addClass(
         "wish"_key,
         std::move(proto),
         "Element"_key,
-        dynamic::make_factory<ui_element>("wish"_key, "ContextMenu"_key));
+        dynamic::make_factory<ui_context_menu>("wish"_key, "ContextMenu"_key));
   }
 
   // MenuBarExtension — registered by a session (e.g. the desktop bridge) as

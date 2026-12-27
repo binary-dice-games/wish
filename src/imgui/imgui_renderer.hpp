@@ -10,6 +10,7 @@
 
 #include <imgui.h>
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -503,9 +504,29 @@ class imgui_renderer : public renderer {
    */
   virtual void flush_draw_list(ImDrawList& draw_list, int w, int h);
 
+  /**
+   * @brief Sandboxed file path of an `Image.src`/`icon` value (see
+   *        `file_service::resolve_or_fetch()`), or empty when it is not
+   *        allowed or not downloaded yet.
+   *
+   * Drawn icons ask for this every frame, so the answer for a file path is
+   * remembered per resource directory and `allow_absolute_paths`; resolving
+   * never reads the file, so it cannot change. A URL is always looked up.
+   */
+  std::string resolve_image_path(const context& s, const std::string& src);
+
  protected:
   /// Loaded texture cache: maps resource path → ImTextureID.
   std::unordered_map<std::string, ImTextureID> texture_cache_;
+
+  /// Resolved image paths of one resource directory: `src` -> file path,
+  /// without and with `allow_absolute_paths`.
+  using image_path_maps = std::array<std::unordered_map<std::string, std::string>, 2>;
+  /// See `resolve_image_path()`. Keyed by resource directory; both levels are
+  /// emptied when they reach their limit, so ended sessions do not pile up.
+  std::unordered_map<std::filesystem::path::string_type, image_path_maps> image_paths_;
+  static constexpr size_t kMaxImagePaths = 4096;
+  static constexpr size_t kMaxImagePathDirs = 64;
 
   /// The screen rect `render_node()` resolved for the most recently
   /// dispatched node -- for most classes, the bounding box of everything

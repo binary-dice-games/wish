@@ -7,8 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ContextMenu.lazy` and its `opening` event: the menu's items are built by
+  the application when the user opens it.
+
+### Changed
+
+- Windows with many widgets draw much faster: hidden widgets (collapsed tree
+  nodes, closed menus) are no longer measured, and `TreeNode`s,
+  `Table` rows and `VerticalLayout` tiles of a `WrapLayout` are not drawn
+  while scrolled out of view.
+
 ### Fixed
 
+- `Window.focus_request` works for a window that was hidden until then: its docked tab becomes the selected one.
 - bison updated: `key_t` hash maps (field caches, method tables, class registry) no longer put every key in one bucket, so field and method lookups are constant time again.
 - `DockSpaceViewport` with `passthru` no longer paints its opaque background over the windows behind it.
 - The render loop holds the target frame rate (60 fps ran at about 54 on Windows); frames and ticks are scheduled on a fixed time grid.

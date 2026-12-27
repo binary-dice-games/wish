@@ -4943,6 +4943,17 @@ TEST_F(ImguiRendererTest, FocusRequestSelectsThatDockedTab) {
   EXPECT_EQ(node->VisibleWindow, hidden_w);
 }
 
+TEST_F(ImguiRendererTest, FocusRequestOfAWindowNeverDrawnIsNotLost) {
+  auto plain = make_docked_window("Plain", "fr_plain");
+  auto requested = make_docked_window("Requested", "fr_requested");
+  const auto& w0 = static_cast<const bdg::wish::window&>(*plain);
+  const auto& w1 = static_cast<const bdg::wish::window&>(*requested);
+  EXPECT_FALSE(w0.take_focus_request(0));
+  EXPECT_TRUE(w1.take_focus_request(1)); // asked for while it was hidden
+  EXPECT_FALSE(w1.take_focus_request(1));
+  EXPECT_TRUE(w1.take_focus_request(2));
+}
+
 TEST_F(ImguiRendererTest, WindowEmitsFocusedWhenItGainsFocus) {
   std::vector<bdg::bison::key_t> events;
   sess_->emit_event = [&](bdg::bison::key_t, bdg::bison::key_t ev, dynamic) { events.push_back(ev); };
