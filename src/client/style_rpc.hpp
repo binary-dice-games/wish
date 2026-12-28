@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file style_rpc.hpp
 /// @brief Client-side calls into the server's `__WishStyle` service that
-///        `wish::client`, `wish::standalone` and `wish desktop` share.
+///        `wish::client` and `wish desktop` share.
 #pragma once
 
 #include <context/style_service.hpp>

@@ -1,10 +1,11 @@
 // MIT License © 2025 Binary Dice Games
 /// @file wish_standalone_app.cpp
 /// @brief wish CLI standalone mode implementation.
+#include "app/wish_cli/standalone/wish_standalone_app.hpp"
 #include "app/wish_cli/config_flags.hpp"
 #include "app/wish_cli/env_flags.hpp"
 #include "app/wish_cli/host_renderer.hpp"
-#include "app/wish_cli/standalone/wish_standalone_app.hpp"
+#include "src/app/debugger.hpp"
 #include "src/client/app_registry.hpp"
 
 #include <context/logger.hpp>
@@ -30,6 +31,7 @@ DECLARE_string(host);
 DECLARE_int32(port);
 DECLARE_string(name);
 DECLARE_string(verbose);
+DECLARE_bool(debugger);
 
 DECLARE_string(title);
 DECLARE_int32(width);
@@ -189,19 +191,6 @@ bool reject_transport_flags() {
 // ── wish_standalone_app ────────────────────────────────────────────────────────
 
 int wish_standalone_app::run(int argc, char** argv) {
-  // Preserved for the delegating call to standalone_app::run() below -- see
-  // wish_client_app::run()'s identical comment for why re-parsing the
-  // already-stripped argv a second time (losing its "--" marker) would
-  // break dash-prefixed app arguments, why re-parsing the ORIGINAL argv
-  // there instead is safe (standalone_app::run() only consults the
-  // reparsed FLAGS_* globals afterward, never its own argc/argv), and why
-  // this must be a genuine deep copy of the pointer array rather than a
-  // second pointer aliasing the same one (gflags overwrites array slots in
-  // place).
-  std::vector<char*> orig_argv_storage(argv, argv + argc);
-  int orig_argc = argc;
-  char** orig_argv = orig_argv_storage.data();
-
   // Command line > WISH_<FLAG> env var > saved default > built-in default.
   apply_env_flag_defaults();
   gflags::ParseCommandLineFlags(&argc, &argv, true);
@@ -252,20 +241,28 @@ int wish_standalone_app::run(int argc, char** argv) {
       break;
   }
 
-  // Store app-specific data before delegating to parent's run(), which
-  // handles register_classes()/make_standalone()/on_session() dispatch.
-  app_name_ = FLAGS_run;
   resolved_app_ = resolution.info;
   app_args_.assign(argv + 1, argv + argc);
 
-  return bison::app::standalone_app::run(orig_argc, orig_argv);
+  if (FLAGS_debugger)
+    wait_for_debugger();
+  try {
+    register_all(); // the logger is an instance of a registered class
+    auto session = make_session();
+    open_session(*session);
+    const int result = run_app(*session);
+    session->stop_capture_now();
+    session->stop();
+    return result;
+  } catch (const std::exception& ex) {
+    std::cerr << "[wish standalone] error: " << ex.what() << '\n';
+  } catch (...) {
+    std::cerr << "[wish standalone] error: unexpected failure\n";
+  }
+  return 1;
 }
 
-void wish_standalone_app::register_classes() {
-  register_all();
-}
-
-std::unique_ptr<bison::rmi::standalone> wish_standalone_app::make_standalone() {
+std::unique_ptr<wish_standalone_session> wish_standalone_app::make_session() {
 #ifndef WISH_SDL3_ENABLED
   // Standalone mode fuses server and client into one interactive process
   // and has always been SDL3-only; unlike `wish server`, it has no
@@ -287,8 +284,7 @@ std::unique_ptr<bison::rmi::standalone> wish_standalone_app::make_standalone() {
 #endif
 }
 
-void wish_standalone_app::open_session(bison::rmi::standalone& sa) {
-  auto& session = static_cast<wish_standalone_session&>(sa);
+void wish_standalone_app::open_session(wish_standalone_session& session) {
   std::filesystem::path trace_dir = FLAGS_profiling_dir;
   if (trace_dir.empty() && FLAGS_profiling)
     trace_dir = session.home().traces_dir();
@@ -303,18 +299,7 @@ void wish_standalone_app::open_session(bison::rmi::standalone& sa) {
   }
 }
 
-void wish_standalone_app::close_session(bison::rmi::standalone& sa) {
-  auto& session = static_cast<wish_standalone_session&>(sa);
-  session.stop_capture_now();
-  session.stop();
-}
-
-int wish_standalone_app::on_session(bison::rmi::standalone& sa) {
-  auto& session = static_cast<wish_standalone_session&>(sa);
-
-  if (!resolved_app_)
-    throw std::runtime_error("unknown app: " + app_name_);
-
+int wish_standalone_app::run_app(wish_standalone_session& session) {
   if (FLAGS_renderer == "web") {
     std::cout << "[wish] open http://" << FLAGS_web_bind << ':' << FLAGS_web_port << " in a browser\n" << std::flush;
   }
@@ -325,10 +310,6 @@ int wish_standalone_app::on_session(bison::rmi::standalone& sa) {
   resolved_app_->run(session); // set up proxies and event handlers
   session.wait_until_done();
   return session.exit_code();
-}
-
-void wish_standalone_app::on_error(const std::string& msg) const {
-  std::cerr << "[wish standalone] error: " << msg << '\n';
 }
 
 int run_standalone_mode(int argc, char** argv) {

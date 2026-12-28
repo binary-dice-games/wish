@@ -1246,6 +1246,21 @@ void pop_card_style() {
 
 } // namespace
 
+/// @brief Reserve the place of a closed tree row that is out of view, without
+///        the per-node setup of render_node(). Returns false if it must be drawn.
+static bool skip_tree_row(const ui_element& child) {
+  if (child.class_key() != "TreeNode"_key || !child.visible())
+    return false;
+  const auto& node = static_cast<const ui_tree_node&>(child);
+  const bool leaf = node.leaf(false);
+  if ((!leaf && node.was_open()) || !node.can_skip_row(node.open(false), leaf, node.selected(false), clip_metric()) ||
+      !is_off_screen(node.row_size().y))
+    return false;
+  // render_node() closes a node's group with an empty item, one spacing below.
+  ImGui::Dummy(ImVec2(node.row_size().x, node.row_size().y + ImGui::GetStyle().ItemSpacing.y));
+  return true;
+}
+
 void render_vertical_layout(imgui_renderer& r, const ui_element& node, const context& s) {
   // ensure_arranged() resolves every child's size in one top-down pass
   // (self-healing against the live cursor if no ancestor Window hook
@@ -1360,6 +1375,8 @@ void render_vertical_layout(imgui_renderer& r, const ui_element& node, const con
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, spacing));
 
   node.for_each_child_ordered([&](key_t, ui_element& child) {
+    if (skip_tree_row(child))
+      return;
     bool is_spring = child.class_key() == "Spring"_key;
     float height_hint = is_spring ? 0.0f : child.height(0.0f);
     vec2f size = child.arranged_size();
@@ -2062,6 +2079,8 @@ void render_tree_node(imgui_renderer& r, const ui_element& node0, const context&
   const bool row_buttons = node.row_buttons(false);
   auto render_sub_tree = [&] {
     node.for_each_child_ordered([&](bison::key_t, ui_element& child) {
+      if (skip_tree_row(child))
+        return;
       if (child.class_key() != "ContextMenu"_key && !(row_buttons && child.class_key() == "Button"_key))
         r.render_node(child, s);
     });

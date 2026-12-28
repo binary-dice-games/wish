@@ -1,7 +1,7 @@
 // MIT License © 2025 Binary Dice Games
 /// @file user_store_rpc.hpp
 /// @brief Client-side calls into the server's `__WishUserStore` service,
-///        shared by `wish::client` and `wish::standalone`.
+///        used by `wish::client`.
 #pragma once
 
 #include "src/bison/bison_object.hpp"

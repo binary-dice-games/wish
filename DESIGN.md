@@ -369,7 +369,7 @@ audio works the same in every build, with no system dependency.
 
 ### Persistent stores (`persistent_store`, `__WishUserStore`)
 
-`bdg::wish::persistent_store` is a thread-safe, file-backed map of entry name → `bison::dynamic`. Every mutation rewrites the file atomically. A `store_registry` (one per `wish::server`/`wish::standalone`, built on the `wish_home` set by `set_home()`, default `~/.wish`; see [src/context/DESIGN.md](src/context/DESIGN.md)) owns the **server store** (`server/store.bison`) and one **user store** per authenticated identity (`users/<identity>/store.bison`). It hands out shared instances, so concurrent sessions of one identity never overwrite each other's in-memory copy.
+`bdg::wish::persistent_store` is a thread-safe, file-backed map of entry name → `bison::dynamic`. Every mutation rewrites the file atomically. A `store_registry` (one per `wish::server`, built on the `wish_home` set by `set_home()`, default `~/.wish`; see [src/context/DESIGN.md](src/context/DESIGN.md)) owns the **server store** (`server/store.bison`) and one **user store** per authenticated identity (`users/<identity>/store.bison`). It hands out shared instances, so concurrent sessions of one identity never overwrite each other's in-memory copy.
 
 `server::on_session_created` gives every session `server_store`. `server::on_authenticated` gives an identified session its `user_store` plus a `user_store_service`, registered as `"__WishUserStore"` in the `"wish"` namespace, with methods `get`/`set`/`erase`/`keys`. Anonymous sessions get neither, and `find_singleton_service` throws for `__WishUserStore`, so `client::has_user_store()` reports `false`.
 
@@ -418,6 +418,14 @@ Thin wrapper around `bison::rmi::client`. Adds:
 - `set_style_preset(name)` -- apply a named ImGui theme preset (`”dark”`, `”light”`, `”classic”`).
 - `set_style(params)` -- merge per-field style overrides (floats, `#RRGGBBAA` color strings).
 - `get_style()` -- retrieve the current session style as a flat dynamic.
+
+### `bdg::wish::standalone`
+
+A `wish::client` that owns a private `wish::server`, for an application that shows its own UI. The two are joined by bison's memory transport and `null_serializer`: requests go through the same dispatch as those of a remote client, but nothing is encoded. There is deliberately no standalone version of the render loop, the session setup or the client helpers -- an earlier one had drifted from the server's.
+
+- `start()` starts the server half, then connects; `stop()` does the reverse. The identity given with `set_user_identity()` is what the client connects with, so user store, sandbox and settings rights follow the server's rules.
+- Event handlers run on the client's event thread, as in any client, and may wait for further calls. (They used to run on the render thread, which had to be free for that.)
+- `on_session_created()`/`on_session_destroyed()` run on the thread that calls `start()`/`stop()`; `on_create_object()` runs on the server's dispatch worker.
 
 ---
 

@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file notification_rpc.hpp
 /// @brief Client-side calls into the server's `__WishNotifications`
-///        service, shared by `wish::client` and `wish::standalone`.
+///        service, used by `wish::client`.
 #pragma once
 
 #include <server/notifications.hpp>

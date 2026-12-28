@@ -56,8 +56,7 @@ class wish_app_host {
   /// @p on_progress is invoked after each chunk, so a caller running this
   /// from a background thread can post incremental UI updates without
   /// holding any lock for the full transfer duration. See
-  /// `bdg::wish::standalone`'s and `bdg::wish::client`'s worker-thread/
-  /// dispatch-lock contracts for why an event handler must never block on
+  /// `bdg::wish::client`'s worker-thread/dispatch-lock contracts for why an event handler must never block on
   /// the unchunked path directly.
   ///
   /// @param on_progress Invoked after each chunk with bytes sent so far and

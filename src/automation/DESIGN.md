@@ -413,7 +413,7 @@ assert ui.get_logs()[-1]["message"] == "saved"
 
 ## Render on demand
 
-By default the render loop (`server::render_loop()`/`standalone::render_loop()`)
+By default the render loop (`server::render_loop()`)
 draws continuously whenever the session is dirty, which routine WS/input
 activity keeps triggering — every OS event, every automation query, the
 initial post-connect settle window. Fine for wish's own ImGui-only
@@ -471,7 +471,7 @@ guaranteed-fresh screenshot under `render_on_demand()` must call
 
 **Native SDL3 automation needs none of this wire plumbing.** `sdl3_renderer`'s
 own automation ABI (see "Native (ABI-based) automation" below) already runs
-in-process with direct access to `standalone::request_render()`/
+in-process with direct access to `renderer::request_render()`/
 `context::dirty`, and already calls it before every `query_tree()`/
 `capture_screenshot()` — so a renderer that opts into `render_on_demand()`
 there (genie's `sdl3_gpu_renderer`/`sdl3_gl_renderer` both take the same
@@ -742,8 +742,8 @@ automation::automation_backend (src/automation/automation_backend.hpp)
 `automation_service`. `renderer::as_automation_backend()`
 (`src/server/renderer.hpp`) is a new virtual hook, analogous to
 `service_automation_queries()`, that returns non-null only for a renderer
-that implements it; `server::on_session_created`/
-`standalone::on_session_created` check it and attach an `automation_service`
+that implements it; `server::on_session_created`
+checks it and attaches an `automation_service`
 only when it does. `sdl3_renderer` is the only implementer today, but the
 interface itself has no SDL3 dependency — a future renderer could implement
 it too.
@@ -865,15 +865,15 @@ beyond, what's specified above:
   needs a session's `context::ui_objects` *and* `web_renderer::hit_test_map_`
   at the same time, under the session's lock — but `web_renderer` itself
   never sees a `context` outside the transient scope of one `render_node()`
-  call, and only `server::render_loop`/`standalone::render_loop` hold both
+  call, and only `server::render_loop` holds both
   the per-session `context_wlock` and a reference to the active `renderer`
-  at once. Rather than special-case the web renderer in those render loops
+  at once. Rather than special-case the web renderer in that render loop
   (an `#ifdef WISH_WEB_ENABLED`/`dynamic_cast` in otherwise
   renderer-agnostic code), a new no-op-by-default virtual,
   `renderer::service_automation_queries(const context&)`, was added to
   `src/server/renderer.hpp` alongside the existing `render_session`/
-  `render_node` hooks; only `web_renderer` overrides it. `server.cpp` and
-  `standalone.cpp` each call it once per session, right after that
+  `render_node` hooks; only `web_renderer` overrides it. `server.cpp`
+  calls it once per session, right after that
   session's `render_session()` calls, while still holding the session's
   context write-lock.
 - **Class name resolution.** Every `register_*()` in `src/ui/ui_elements/*.cpp`

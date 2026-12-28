@@ -22,22 +22,23 @@ Shared transport flags (all modes):
 adds `--upstream_transport`, `--upstream_host`, `--upstream_port`,
 `--upstream_name` for its upstream side (see "desktop mode" below).
 
-### Factory-method pattern (client/server/standalone/desktop)
+### Factory-method pattern (client/server/desktop)
 
-Each of the four `bison::app::*_app` scaffolds has a virtual factory method
-(`make_client()`, `make_server()`, `make_standalone()`, `make_bridge()`) that
+Three `bison::app::*_app` scaffolds have a virtual factory method
+(`make_client()`, `make_server()`, `make_bridge()`) that
 constructs the RMI object the app's lifecycle drives. Wish overrides the
-relevant factory in each of its four app classes to construct its own
-session/server/bridge type (`wish::client`, `wish::server`,
-`wish_standalone_session`, `wish_desktop`) instead of the generic bison type,
+relevant factory in each of its three app classes to construct its own
+session/server/bridge type (`wish::client`, `wish::server`, `wish_desktop`) instead of the generic bison type,
 so hooks like `on_session()` can `static_cast` to the wish-specific type and
 call wish-level methods (`upload_file()`, `set_style()`, etc.) without
 duplicating the base class's connect/run/disconnect lifecycle. `server_app`
-and `standalone_app` additionally needed small hook seams
-(`server_app::run_with_transport()` already existed; `standalone_app` gained
-`open_session()`/`close_session()`) because `wish::server`/`wish::standalone`
-replace `listen()`/`connect()` with their own `start()` that also spins up a
+additionally needed a hook seam (`server_app::run_with_transport()`) because
+`wish::server` replaces `listen()` with its own `start()` that also spins up a
 render thread.
+
+`wish_standalone_app` uses no scaffold: `bison::app::standalone_app` runs a
+`bison::rmi::standalone`, which `wish::standalone` is not (it pairs a
+`wish::client` with a `wish::server`). Its `run()` is the whole lifecycle.
 
 ---
 

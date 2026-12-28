@@ -30,8 +30,8 @@ using automation_service_ptr = std::shared_ptr<automation_service>;
  * Registered in the `"wish"` bison namespace as `"__WishAutomation"`. Unlike
  * `style_service`/`logger` (always present), a session only gets one when
  * the active renderer implements `automation::automation_backend` (currently
- * only `sdl3_renderer`) -- `server::on_session_created`/
- * `standalone::on_session_created` check `renderer::as_automation_backend()`
+ * only `sdl3_renderer`) -- `server::on_session_created`
+ * checks `renderer::as_automation_backend()`
  * before instantiating this. A client connecting to a server with no
  * automation-capable renderer never resolves `"__WishAutomation"` --
  * `context::find_singleton_service()` throws for this specific class when
@@ -42,13 +42,14 @@ using automation_service_ptr = std::shared_ptr<automation_service>;
  *
  * | Method         | Params                              | Effect                                          |
  * |----------------|--------------------------------------|--------------------------------------------------|
- * | `get_tree`     | `"root"`: string (optional)          | Returns `{"json": "..."}` -- a TREE_SNAPSHOT-shaped payload (see `automation::build_tree_snapshot`) |
- * | `get_logs`     | --                                    | Returns `{"json": "..."}` -- a LOG_EVENT-shaped payload (see `automation::build_log_event`) |
- * | `screenshot`   | --                                    | Returns `{"data": "..."}` -- PNG-encoded bytes    |
- * | `mouse_move`   | `"x"`, `"y"`: float                  | Injects a synthetic mouse-move event              |
- * | `mouse_button` | `"button"`: int32, `"down"`: bool    | Injects a synthetic mouse-button press/release    |
- * | `key_event`    | `"keycode"`: int32, `"down"`: bool   | Injects a synthetic key press/release             |
- * | `text_input`   | `"utf8"`: string                     | Injects synthetic text input                      |
+ * | `get_tree`     | `"root"`: string (optional)          | Returns `{"json": "..."}` -- a TREE_SNAPSHOT-shaped payload
+ * (see `automation::build_tree_snapshot`) | | `get_logs`     | --                                    | Returns
+ * `{"json": "..."}` -- a LOG_EVENT-shaped payload (see `automation::build_log_event`) | | `screenshot`   | -- | Returns
+ * `{"data": "..."}` -- PNG-encoded bytes    | | `mouse_move`   | `"x"`, `"y"`: float                  | Injects a
+ * synthetic mouse-move event              | | `mouse_button` | `"button"`: int32, `"down"`: bool    | Injects a
+ * synthetic mouse-button press/release    | | `key_event`    | `"keycode"`: int32, `"down"`: bool   | Injects a
+ * synthetic key press/release             | | `text_input`   | `"utf8"`: string                     | Injects synthetic
+ * text input                      |
  *
  * `get_tree` and `screenshot` block the calling RMI dispatch thread until the
  * render thread services the request (see `automation::automation_backend`'s

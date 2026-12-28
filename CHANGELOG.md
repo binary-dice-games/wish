@@ -12,8 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ContextMenu.lazy` and its `opening` event: the menu's items are built by
   the application when the user opens it.
 
+- `wish::server` takes an optional RMI serializer. With `bison::rmi::shared::null_serializer` on both ends of a memory transport, messages between a client and a server in one process are not encoded.
+
 ### Changed
 
+- `wish::standalone` is now a `wish::client` with a private `wish::server`, and no longer a `bison::rmi::standalone`. It has the whole client interface (e.g. `instantiate_template()`, `upload_package()`). Event handlers run on the client's event thread instead of the render thread and may wait for further calls. At log level `info` and above, its log includes the RMI trace lines, as the server's does.
+- Closed tree rows that are out of view cost almost nothing to draw.
 - Windows with many widgets draw much faster: hidden widgets (collapsed tree
   nodes, closed menus) are no longer measured, and `TreeNode`s,
   `Table` rows and `VerticalLayout` tiles of a `WrapLayout` are not drawn

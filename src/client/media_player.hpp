@@ -220,7 +220,7 @@ inline void require_media(const media_player::proxy_ptr& service) {
 /**
  * @brief Synchronous `open` on the `__WishMedia` service.
  * @param make_proxy  Turns the returned object id into a proxy (the
- *                    client's or standalone's `make_proxy`).
+ *                    client's `make_proxy`).
  */
 template <class MakeProxy>
 media_player open_media_sync(const media_player::proxy_ptr& service, MakeProxy&& make_proxy, const std::string& name,

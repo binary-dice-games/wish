@@ -9,8 +9,7 @@
 /// "wish" bison namespace, wires up the children hierarchy, and returns a flat
 /// name map for O(1) access to any named node.  Resolving element types
 /// against the "wish" class registry is server-only (the registry is
-/// populated by `register_all()`, called only from `server.cpp`/
-/// `standalone.cpp`), which is why this header depends on `ui_element.hpp`
+/// populated by `register_all()`, called by `server::start()`), which is why this header depends on `ui_element.hpp`
 /// and is only compiled into `wish_server`.
 #pragma once
 

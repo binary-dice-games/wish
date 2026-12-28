@@ -152,8 +152,7 @@ off on Android and in builds without the imgui renderer.
 | `media_player.*` | The `__WishMediaPlayer` RMI object: methods and events. |
 | `media_service.*` | The `__WishMedia` per-session service: `open`/`close`/`list`, sandbox checks, limits, and `pump()` for the render loop. |
 
-The render loop (`server::render_loop()` and `standalone::render_loop()`)
-calls `media::pump_sessions()` on every iteration, whether or not it draws a
+The render loop (`server::render_loop()`) calls `media::pump_sessions()` on every iteration, whether or not it draws a
 frame. For each session that has players, this advances each player
 (dropping audio a silent player won't play, detecting the end or looping),
 queues the players' events, and marks the session dirty so the events are

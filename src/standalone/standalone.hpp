@@ -1,46 +1,50 @@
 // MIT License © 2025 Binary Dice Games
 /**
  * @file standalone.hpp
- * @brief wish::standalone — in-process server+client session, no transport.
+ * @brief wish::standalone: a wish client and its server in one process.
  */
 #pragma once
 
-#include <client/wish_app_host.hpp>
+#include <client/client.hpp>
 #include <context/context.hpp>
 #include <context/logger.hpp>
 #include <context/persistent_store.hpp>
-#include <context/style_service.hpp>
-#include <i18n/translations.hpp>
 #include <server/renderer.hpp>
-#include <context/frame_pacer.hpp>
-#include "src/rmi/standalone/standalone.hpp"
+#include <server/server.hpp>
 
-#include <atomic>
-#include <chrono>
-#include <cstdint>
 #include <filesystem>
-#include <future>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
-#include <thread>
-#include <vector>
 
 namespace bdg::wish {
 
+class standalone;
+
+namespace detail {
+
+struct standalone_host;
+
+/// @brief Owns the server half of a `standalone`. A base class rather than a
+///        member so that it is built before, and destroyed after, the client.
+class standalone_host_owner {
+ protected:
+  explicit standalone_host_owner(std::unique_ptr<renderer> r);
+  ~standalone_host_owner();
+
+  std::unique_ptr<standalone_host> host_;
+};
+
+} // namespace detail
+
 /**
- * @brief Hosts a single wish UI session entirely in-process, on top of
- *        `bison::rmi::standalone` -- no transport, no envelope serialization.
+ * @brief Hosts a single wish UI session entirely in-process.
  *
- * Unlike `wish::client`/`wish::server`, which always operate in pairs
- * connected by a `bison::rmi` transport, `standalone` plays *both* roles in
- * one object: it owns the renderer and the session's UI object tree (the
- * "server" role, mirroring `wish::server`), while also exposing the same
- * `instantiate`/wish-level convenience methods a caller would otherwise reach
- * through `wish::client` (the "client" role). There is exactly one session
- * for the lifetime of the object (unlike `wish::server`'s map of one session
- * per connection).
+ * A `wish::client` connected to a private `wish::server`, which owns the
+ * renderer and the session's UI object tree. Both are the ordinary ones,
+ * joined by a memory transport and a null serializer, so nothing is encoded.
+ * Use the inherited client interface (`instantiate()`, `upload_file()`,
+ * `set_style()`, ...) between `start()` and `stop()`.
  *
  * ## Usage
  *
@@ -54,17 +58,16 @@ namespace bdg::wish {
  * sa.stop();
  * ```
  *
- * @note Event handlers fire on the render thread (the render loop drains
- *       pending widget events and delivers them via `bison::rmi::standalone`'s
- *       in-process `emit_event`).  Do not block that thread from within an
- *       event handler.
+ * @note As with any `wish::client`, event handlers run one at a time on the
+ *       client's event thread, not on the render thread. They may call the
+ *       server and wait for the answer.
  */
-class standalone : public bison::rmi::standalone {
+class standalone : private detail::standalone_host_owner, public client {
  public:
   /// @param r Renderer used by the render loop; must not be null.
   explicit standalone(std::unique_ptr<renderer> r);
 
-  ~standalone();
+  ~standalone() override;
 
   standalone(const standalone&) = delete;
   standalone& operator=(const standalone&) = delete;
@@ -73,7 +76,7 @@ class standalone : public bison::rmi::standalone {
 
   /**
    * @brief Register wish classes, start the render thread, then open the
-   *        session (fires `on_session_created`).
+   *        session (fires `on_session_created`). Call once.
    */
   void start();
 
@@ -81,16 +84,12 @@ class standalone : public bison::rmi::standalone {
    *         render thread. */
   void stop();
 
-  /** @brief Returns true once the renderer signals it should close. */
+  /** @brief Returns true once the renderer signals it should close, and
+   *         before `start()` and after `stop()`. */
   bool should_quit() const;
 
-  /**
-   * @brief Attach a logger that the session will write through.
-   * Must be called before `start()`.
-   */
-  void set_logger(logger_ptr logger) {
-    logger_ = std::move(logger);
-  }
+  /// @copydoc bdg::wish::server::set_logger
+  void set_logger(logger_ptr logger);
 
   /**
    * @brief Allow widgets to reference files by absolute path.
@@ -99,16 +98,13 @@ class standalone : public bison::rmi::standalone {
    * `wish::server::set_allow_absolute_paths()` for the transport-mode caveat
    * this mirrors. Must be called before `start()`.
    */
-  void set_allow_absolute_paths(bool allow) {
-    allow_absolute_paths_ = allow;
-  }
+  void set_allow_absolute_paths(bool allow);
 
   /**
-   * @brief Identity of the session (see `docs/persistent-store.md`) -- the
-   *        in-process equivalent of a client authenticating to
-   *        `wish::server` with that identity.
+   * @brief Identity of the session (see `docs/persistent-store.md`): the
+   *        client connects to the server half with it.
    *
-   * Normalized like the server does (see `normalize_identity()`). A valid
+   * Normalized by the server (see `normalize_identity()`). A valid
    * identity gets its user store and, unless `set_persistent_sandboxes()`
    * turned it off, `home().user_sandbox_dir(identity)` as its sandbox.
    * Empty (default) or invalid: the session is anonymous -- no user store,
@@ -120,280 +116,90 @@ class standalone : public bison::rmi::standalone {
 
   /// @copydoc bdg::wish::server::set_persistent_sandboxes
   /// The default here is on: a standalone session is always local.
-  void set_persistent_sandboxes(bool enable) {
-    persistent_sandboxes_ = enable;
-  }
+  void set_persistent_sandboxes(bool enable);
 
   /// @copydoc bdg::wish::server::set_home
-  void set_home(std::filesystem::path root) {
-    stores_ = std::make_shared<store_registry>(wish_home{std::move(root)});
-  }
+  void set_home(std::filesystem::path root);
 
   /// @copydoc bdg::wish::server::home
-  const wish_home& home() const noexcept {
-    return stores_->home();
-  }
+  const wish_home& home() const noexcept;
 
   /// @copydoc bdg::wish::server::server_store
-  persistent_store& server_store() {
-    return *stores_->server_store();
-  }
+  persistent_store& server_store();
 
-  // ── wish-level convenience helpers (mirror wish::client) ─────────────────
-  //
-  // instantiate_template() is intentionally not mirrored here: it needs a
-  // make_proxy()-style helper to turn a returned object id into a proxy
-  // without going through instantiate(), which bison::rmi::standalone does
-  // not expose (unlike bison::rmi::client). None of wish's current
-  // standalone-mode consumers use templates; add it if/when one does.
+  // ── Profiling, see bison::rmi::server ────────────────────────────────────
 
-  /// @copydoc bdg::wish::client::register_template
-  std::future<void> register_template(bison::key_t name, bison::dynamic descriptor);
+  /// @copydoc bdg::bison::rmi::server::enable_profiling
+  void enable_profiling(std::filesystem::path output_dir);
 
-  /// @copydoc bdg::wish::client::register_template_from_json
-  std::future<void> register_template_from_json(bison::key_t name, const std::string& json);
+  /// @copydoc bdg::bison::rmi::server::start_capture_now
+  bool start_capture_now(std::string_view label);
 
-  /// @copydoc bdg::wish::client::register_template_from_yaml
-  std::future<void> register_template_from_yaml(bison::key_t name, const std::string& yaml);
+  /// @copydoc bdg::bison::rmi::server::stop_capture_now
+  void stop_capture_now();
 
-  /// @copydoc bdg::wish::client::set_translations
-  void set_translations(translation_map map);
-
-  /// @copydoc bdg::wish::client::translations
-  std::shared_ptr<const translation_map> translations() const;
-
-  /// @copydoc bdg::wish::client::translate
-  std::string translate(std::string_view text) const;
-
-  /// @copydoc bdg::wish::client::set_language
-  std::future<void> set_language(const std::string& lang);
-
-  /// @copydoc bdg::wish::client::language
-  std::string language() const;
-
-  /// @copydoc bdg::wish::client::upload_file
-  std::future<void> upload_file(
-      const std::string& name, const std::string& data, transfer_progress_callback on_progress = nullptr);
-
-  /// @copydoc bdg::wish::client::download_file
-  std::future<std::string> download_file(const std::string& name, transfer_progress_callback on_progress = nullptr);
-
-  /// @copydoc bdg::wish::client::create_temp_dir
-  std::future<std::string> create_temp_dir(const std::string& qualified_app);
-
-  /// @copydoc bdg::wish::client::sync_resource_package
-  [[nodiscard]] std::future<bool> sync_resource_package(
-      const std::string& name,
-      const std::filesystem::path& local_zip,
-      const std::string& dest_path = "",
-      transfer_progress_callback on_progress = nullptr,
-      resource_sync_callback on_done = nullptr);
-
-  /// @copydoc bdg::wish::client::set_style_preset
-  std::future<void> set_style_preset(const std::string& name);
-
-  /// @copydoc bdg::wish::client::list_themes
-  std::future<std::vector<theme_info>> list_themes();
-
-  /// @copydoc bdg::wish::client::set_style
-  std::future<void> set_style(bison::dynamic params);
-
-  /// @copydoc bdg::wish::client::get_style
-  std::future<bison::dynamic> get_style();
-
-  /// @copydoc bdg::wish::client::has_user_store
-  bool has_user_store() const noexcept {
-    return user_store_proxy_.has_value();
-  }
-
-  /// @copydoc bdg::wish::client::user_store_get
-  std::future<std::optional<bison::dynamic>> user_store_get(const std::string& name);
-
-  /// @copydoc bdg::wish::client::user_store_set
-  std::future<void> user_store_set(const std::string& name, bison::dynamic value);
-
-  /// @copydoc bdg::wish::client::user_store_erase
-  std::future<bool> user_store_erase(const std::string& name);
-
-  /// @copydoc bdg::wish::client::user_store_keys
-  std::future<std::vector<std::string>> user_store_keys();
-
-  /// @copydoc bdg::wish::client::describe_setting
-  std::future<void> describe_setting(const settings::setting_info& info);
-
-  /// @copydoc bdg::wish::client::describe_settings_category
-  std::future<void> describe_settings_category(const settings::category_info& info);
-
-  /// @copydoc bdg::wish::client::has_notifications
-  bool has_notifications() const noexcept {
-    return notifications_proxy_.has_value();
-  }
-
-  /// @copydoc bdg::wish::client::notify
-  std::future<uint64_t> notify(const notification& n);
-
-  /// @copydoc bdg::wish::client::has_media
-  bool has_media() const noexcept {
-    return media_proxy_ != nullptr;
-  }
-
-  /// @copydoc bdg::wish::client::open_media
-  std::future<media_player> open_media(
-      const std::string& name, const std::string& path, const media_options& options = {});
-
-  /// @copydoc bdg::wish::client::dismiss_notification
-  std::future<bool> dismiss_notification(uint64_t id);
-
-  /// @copydoc bdg::wish::client::log
-  std::future<void> log(const std::string& level, const std::string& msg);
-
-  /// @copydoc bdg::wish::client::log_debug
-  std::future<void> log_debug(const std::string& msg);
-  /// @copydoc bdg::wish::client::log_info
-  std::future<void> log_info(const std::string& msg);
-  /// @copydoc bdg::wish::client::log_warn
-  std::future<void> log_warn(const std::string& msg);
-  /// @copydoc bdg::wish::client::log_error
-  std::future<void> log_error(const std::string& msg);
-
-  // ── Automation helpers (mirror wish::client) ─────────────────────────────
-
-  /// @copydoc bdg::wish::client::automation_supported
-  bool automation_supported() const noexcept {
-    return automation_proxy_.has_value();
-  }
-
-  /// @copydoc bdg::wish::client::get_automation_tree
-  std::future<std::string> get_automation_tree(const std::string& root = "");
-
-  /// @copydoc bdg::wish::client::get_automation_logs
-  std::future<std::string> get_automation_logs();
-
-  /// @copydoc bdg::wish::client::take_screenshot
-  std::future<std::vector<uint8_t>> take_screenshot();
-
-  /// @copydoc bdg::wish::client::inject_mouse_move
-  std::future<void> inject_mouse_move(float x, float y);
-
-  /// @copydoc bdg::wish::client::inject_mouse_button
-  std::future<void> inject_mouse_button(int button, bool down);
-
-  /// @copydoc bdg::wish::client::inject_key
-  std::future<void> inject_key(int keycode, bool down);
-
-  /// @copydoc bdg::wish::client::inject_text
-  std::future<void> inject_text(const std::string& utf8);
+  /// @copydoc bdg::bison::rmi::server::is_capture_active_now
+  bool is_capture_active_now() const;
 
  protected:
-  /** @brief Called once the session's services are ready, before the first
-   *         object may be instantiated. */
+  /**
+   * @brief Called once by `start()`, on its thread, with services wired and
+   *        the session's write lock held; do not wait for an operation in
+   *        here. No object has been instantiated yet.
+   */
   virtual void on_session_created(context& s) {
     (void)s;
   }
 
-  /** @brief Called once, just before the session is torn down. */
+  /**
+   * @brief Called once by `stop()`, on its thread, before the session closes
+   *        and with its write lock held.
+   */
   virtual void on_session_destroyed(context& s) {
     (void)s;
   }
 
   /**
-   * @brief Factory hook: construct the wish::context for the standalone
-   *        session. Mirrors wish::server::on_create_context() (see
-   *        src/server/server.hpp) -- override to attach a project-specific
-   *        context subclass (e.g. genie::context) instead of a plain
-   *        wish::context.
-   *
-   * Called from on_session_created(bison::rmi::context&) below, before the
-   * result is wrapped in context_ and locked -- do not call back into
-   * instantiate()/other operations from an override (there is no session to
-   * operate on yet).
-   *
-   * @param session_id The new session's id, forwarded to wish::context's constructor.
+   * @brief Construct the session's context. Override to attach a
+   *        project-specific subclass of `wish::context`. Called by `start()`
+   *        before the session exists: do not call any operation in here.
+   * @param session_id Forwarded to `wish::context`'s constructor.
    */
   virtual std::unique_ptr<bison::rmi::context> on_create_context(bison::key_t session_id) {
     return std::make_unique<context>(session_id);
   }
 
   /**
-   * @brief Returns the standalone session's synchronized wish::context, once
-   *        created (null before the first on_session_created() call).
-   *
-   * A subclass's on_session_created(context&) override needs this (not just
-   * the bare context& the hook receives) to pass to per-session singleton
-   * factories that lock session state from a background thread -- mirrors
-   * wish::server::session_contexts(), simplified for standalone's single
-   * session. Valid from within/after on_session_created(context&).
+   * @brief Returns session-aware objects for protocol classes; falls back to
+   *        plain instantiation otherwise. Mirrors
+   *        `wish::server::on_create_object()`: a project that embeds wish may
+   *        override it for its own session-scoped singletons and call this one
+   *        for everything else. Runs on the server's dispatch worker.
+   */
+  virtual bison::dynamic_ptr on_create_object(bison::rmi::context& ctx, bison::key_t ns, bison::key_t klass);
+
+  /**
+   * @brief The session's context, for code that needs to lock it. Null before
+   *        `start()`; stays valid after `stop()`.
    */
   sync_context_ptr session_context_ptr() const {
     return context_;
   }
 
-  // Returns session-aware objects for protocol classes (__WishTemplate,
-  // __WishFileSystem); falls back to plain instantiate otherwise. Not
-  // `final`, and `protected` rather than `private`, so a project embedding
-  // wish (e.g. genie) can override it to also special-case its own
-  // session-scoped singleton services, calling wish::standalone::on_create_object()
-  // for everything it doesn't itself recognize -- mirrors wish::server::on_create_object().
-  bison::dynamic_ptr on_create_object(bison::rmi::context& ctx, bison::key_t ns, bison::key_t klass) override;
+  /// @brief Fires `on_session_created()`, then resolves the client's services.
+  void on_connect() override;
 
  private:
-  // Bridge bison::rmi::standalone's context-level hooks to wish session
-  // management -- mirrors wish::server's bridging of bison::rmi::server's
-  // hooks (see src/server.cpp), simplified for exactly one session.
-  void on_session_created(bison::rmi::context& ctx) override final;
-  void on_session_destroyed(bison::rmi::context& ctx) override final;
-  void on_before_dispatch(bison::rmi::context& ctx) override final;
-  void on_after_dispatch(bison::rmi::context& ctx, bison::key_t op) noexcept override final;
+  friend struct detail::standalone_host;
 
-  void render_loop();
+  // The session is opened and closed by start() and stop() only.
+  using client::connect;
+  using client::disconnect;
+  using client::run;
 
-  std::unique_ptr<renderer> renderer_;
-  // sync_context_ptr (not a direct bison::synchronized<context>): form and
-  // ui_template are shared between wish::server and wish::standalone, and
-  // their init() takes a sync_context_ptr -- so both hosts must store the
-  // context behind the same unique_ptr<bison::rmi::context> indirection,
-  // even though standalone itself never needs the polymorphic storage for
-  // its own purposes (it only ever holds one, concretely-typed session).
-  sync_context_ptr context_;
-  std::thread render_thread_;
-  std::atomic<bool> running_{false};
-  // Render-thread-only; caps render rate
-  // independent of vsync (which may be unavailable/ineffective) so bursts
-  // of low-level input (e.g. high-poll-rate mouse motion) can't drive the
-  // frame rate arbitrarily high.
-  frame_pacer render_pacer_;
-  // Render-thread-only latch: set when input activity is observed but the
-  // frame-rate cap defers the actual render, so the deferred frame isn't
-  // lost if no further input arrives before the cap allows rendering again.
-  bool pending_render_{false};
-  // Render-thread-only; holds renderer_->tick() at ~60 Hz (see its doc
-  // comment), whether or not frames are drawn.
-  frame_pacer tick_pacer_;
-  logger_ptr logger_;
-  bool allow_absolute_paths_{false};
+  bool started_{false};
   std::string user_identity_;
-  bool persistent_sandboxes_{true};
-  // Owns the server store and user stores; see set_home().
-  store_registry_ptr stores_{std::make_shared<store_registry>(wish_home{})};
-
-  // Populated by on_session_created(context&); mirrors wish::client::on_connect().
-  std::optional<bison::rmi::proxy::dynamic> template_proxy_;
-  // Applied by register_template_from_json/yaml; see set_translations().
-  bison::synchronized<std::shared_ptr<const translation_map>> translations_{std::make_shared<translation_map>()};
-  // Last code sent by set_language().
-  bison::synchronized<std::string> language_;
-  std::optional<bison::rmi::proxy::dynamic> fs_proxy_;
-  std::optional<bison::rmi::proxy::dynamic> style_proxy_;
-  std::optional<bison::rmi::proxy::dynamic> log_proxy_;
-  // Resolved non-fatally in on_session_created() -- mirrors
-  // wish::client::automation_proxy_'s doc comment.
-  std::optional<bison::rmi::proxy::dynamic> automation_proxy_;
-  // Unset for an anonymous session -- see set_user_identity().
-  std::optional<bison::rmi::proxy::dynamic> user_store_proxy_;
-  std::optional<bison::rmi::proxy::dynamic> notifications_proxy_;
-  std::shared_ptr<bison::rmi::proxy::dynamic> media_proxy_;
-  // Serializes describe_*()'s read-merge-write of schema entries.
-  bison::synchronized<bool> describe_lock_{false};
+  sync_context_ptr context_;
 };
 
 } // namespace bdg::wish

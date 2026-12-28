@@ -9,6 +9,8 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <future>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -146,7 +148,7 @@ TEST(StandaloneTest, ChunkedUploadDownloadReportsProgress) {
 
 // ── Event round-trip ──────────────────────────────────────────────────────────
 
-TEST(StandaloneTest, EventFiresSynchronouslyInProcess) {
+TEST(StandaloneTest, EventReachesItsHandler) {
   tracking_standalone sa{std::make_unique<wish::null_renderer>()};
   sa.start();
 
@@ -165,6 +167,62 @@ TEST(StandaloneTest, EventFiresSynchronouslyInProcess) {
   EXPECT_TRUE(fired.load(std::memory_order_acquire));
 
   sa.stop();
+}
+
+TEST(StandaloneTest, EventHandlerMayCallBackAndWait) {
+  tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  auto proxy = sa.instantiate("wish"_key, "Button"_key).get();
+  dynamic fields;
+  fields["label"_key] = std::string{"OK"};
+  proxy.set(std::move(fields)).get();
+  std::promise<std::string> label;
+  proxy.onEvent(
+      "clicked"_key, [&](dynamic) { label.set_value(proxy.get().get().get_as<std::string>("label"_key, "")); });
+  sa.emit_fn(proxy.id(), "clicked"_key, dynamic{});
+
+  auto result = label.get_future();
+  ASSERT_EQ(result.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  EXPECT_EQ(result.get(), "OK");
+  sa.stop();
+}
+
+TEST(StandaloneTest, HooksSeeAFullySetUpSession) {
+  class checking_standalone : public wish::standalone {
+   public:
+    using wish::standalone::standalone;
+    std::string identity_at_start;
+    bool had_store = false;
+    std::thread::id created_on, destroyed_on;
+
+   protected:
+    void on_session_created(wish::context& s) override {
+      identity_at_start = s.identity;
+      had_store = s.user_store != nullptr;
+      created_on = std::this_thread::get_id();
+    }
+    void on_session_destroyed(wish::context&) override {
+      destroyed_on = std::this_thread::get_id();
+    }
+  };
+  checking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.set_user_identity("carol");
+  EXPECT_TRUE(sa.should_quit());
+  sa.start();
+  EXPECT_FALSE(sa.should_quit());
+  EXPECT_EQ(sa.identity_at_start, "carol");
+  EXPECT_TRUE(sa.had_store);
+  sa.stop();
+  sa.stop(); // does nothing
+  EXPECT_TRUE(sa.should_quit());
+  EXPECT_EQ(sa.created_on, std::this_thread::get_id());
+  EXPECT_EQ(sa.destroyed_on, std::this_thread::get_id());
+}
+
+TEST(StandaloneTest, DestructorClosesAnOpenSession) {
+  tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  auto proxy = sa.instantiate("wish"_key, "Window"_key).get();
 }
 
 // ── Context factory hook (on_create_context) ──────────────────────────────────

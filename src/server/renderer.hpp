@@ -72,8 +72,7 @@ class renderer {
   /**
    * @brief Poll platform/OS events for one render_loop iteration.
    *
-   * Called every iteration of `wish::server::render_loop` /
-   * `wish::standalone::render_loop`, whether or not a full frame ends up
+   * Called every iteration of `wish::server::render_loop`, whether or not a full frame ends up
    * being drawn, so OS event queues are always drained and window-close or
    * resize events are never missed.
    *
@@ -127,7 +126,7 @@ class renderer {
   }
 
   /**
-   * @brief Opt-in: when true, `server::render_loop()`/`standalone::render_loop()`
+   * @brief Opt-in: when true, `server::render_loop()`
    *        stop treating routine `poll_events()` activity (WS traffic,
    *        input, resize, ...) as a reason to draw a frame -- a frame is
    *        drawn only when the session is genuinely `dirty` (RMI dispatch,
@@ -203,7 +202,7 @@ class renderer {
    *        client session, so it draws on top of them: overlays and toast
    *        notifications.
    *
-   * Called from `wish::server::render_loop` (and `wish::standalone`'s)
+   * Called from `wish::server::render_loop`
    * after the last session is rendered and before `end_frame`, with no
    * session locked. The default is a no-op; `host_renderer` draws the
    * server overlay and `notifications()` here.
@@ -279,13 +278,13 @@ class renderer {
    * @brief Service the automation module for @p s: answer any pending
    *        tree/hit-test queries, and push any newly-logged entries.
    *
-   * Called from `wish::server::render_loop` / `wish::standalone::render_loop`
+   * Called from `wish::server::render_loop`
    * right after @p s's `render_session()` calls for this frame complete,
    * while @p s's context write-lock is still held. The default is a no-op;
    * only `web_renderer` overrides it, gated by `WISH_AUTOMATION_ENABLED` --
    * see `src/automation/DESIGN.md`. Kept as a renderer-agnostic virtual hook
    * (rather than a `dynamic_cast`/`#ifdef WISH_WEB_ENABLED` special case in
-   * the render loop) so `server.cpp`/`standalone.cpp` never need to know
+   * the render loop) so `server.cpp` never needs to know
    * which concrete renderer is active.
    *
    * @param s  Session this call should act on.
@@ -300,9 +299,8 @@ class renderer {
    *
    * `pending_tree_queries_` (`web_renderer`'s queue) is populated purely by
    * the automation browser's own WebSocket connection and is independent of
-   * any RMI session, but `wish::server::render_loop()` /
-   * `wish::standalone::render_loop()` only call the `service_automation_queries(s)`
-   * overload once per connected session -- if zero sessions are connected,
+   * any RMI session, but `wish::server::render_loop()` only calls the
+   * `service_automation_queries(s)` overload once per connected session -- if zero sessions are connected,
    * that per-session loop body never runs at all, so a `QUERY_TREE` sent
    * while the app-under-test hasn't connected yet (or has already
    * disconnected) would sit in the queue forever and the browser's
@@ -320,8 +318,7 @@ class renderer {
    * @brief Returns this renderer as an `automation::automation_backend`, if
    *        it implements native (ABI-driven) automation.
    *
-   * Checked once per new session, in `server::on_session_created`/
-   * `standalone::on_session_created`: when non-null, the session gets an
+   * Checked once per new session, in `server::on_session_created`: when non-null, the session gets an
    * `automation_service` ("__WishAutomation") that forwards RMI calls here.
    * The default returns `nullptr`; only backends that implement
    * `automation::automation_backend` (currently `sdl3_renderer`) override

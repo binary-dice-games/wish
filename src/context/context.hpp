@@ -207,7 +207,7 @@ struct context : public bison::rmi::context {
   /// session's authenticated identity, shared with any other concurrent
   /// session of that same identity. Null for anonymous sessions (no auth
   /// module, or the client supplied no identity). Set by
-  /// `server::on_authenticated()` / `standalone::on_session_created()`.
+  /// `server::on_authenticated()`.
   /// Thread-safe on its own, like `server_store`.
   persistent_store_ptr user_store;
 
@@ -229,7 +229,7 @@ struct context : public bison::rmi::context {
   /// Toast notifications of the server's screen (the renderer's
   /// `renderer::notifications()`), so server-side code such as a form can
   /// post one: `sess().notifications->post({...})`. Set by
-  /// `server::on_session_created()` / `standalone::on_session_created()`;
+  /// `server::on_session_created()`;
   /// null in a context built without a server (tests). Thread-safe on its
   /// own.
   notification_center_ptr notifications;
@@ -245,14 +245,13 @@ struct context : public bison::rmi::context {
 #ifdef WISH_MEDIA_ENABLED
   /// The `__WishMedia` RMI service: the session's audio players,
   /// playing files from `resource_dir` (see `media::media_service`). Set by
-  /// `server::on_session_created()` / `standalone::on_session_created()`;
+  /// `server::on_session_created()`;
   /// null in a context built without a server (tests).
   media::media_service_ptr media_service;
 #endif
 
 #ifdef WISH_AUTOMATION_ENABLED
-  /// Automation service instance; only set (by `server::on_session_created`/
-  /// `standalone::on_session_created`) when the active renderer implements
+  /// Automation service instance; only set (by `server::on_session_created`) when the active renderer implements
   /// `automation::automation_backend` -- see `src/automation/DESIGN.md`'s
   /// "Native (ABI-based) automation" section. Null for renderers (e.g. the
   /// web renderer, which uses its own separate browser-based mechanism)
@@ -362,8 +361,7 @@ struct context : public bison::rmi::context {
   ///        adopts @p dir (created if missing), marks it persistent so the
   ///        destructor keeps it, and re-populates `res/`. Does not touch
   ///        `file_service` -- callers re-instantiate it against the new
-  ///        `resource_dir`. Used by `server::on_authenticated()` and
-  ///        `standalone::on_session_created()`.
+  ///        `resource_dir`. Used by `server::on_authenticated()`.
   void adopt_persistent_resource_dir(const std::filesystem::path& dir);
 
   // ── Internationalization ──────────────────────────────────────────────
@@ -480,7 +478,7 @@ extern thread_local context* current_context;
 ///        never change what a session renders (`OP_GET`, `OP_DESCRIBE`,
 ///        `OP_DICTIONARY`, `OP_HELP`).
 ///
-/// The server / standalone `on_after_dispatch` hooks use this to skip the
+/// `server::on_after_dispatch()` uses this to skip the
 /// per-dispatch redraw bump for such ops, so a client polling widget values
 /// with `OP_GET` doesn't pin the session at full framerate. Every other op
 /// (`OP_SET`, `OP_CALL`, `OP_INSTANTIATE`, `OP_CLEAR`, `OP_DESTROY`,
@@ -498,8 +496,7 @@ bool is_read_only_op(bison::key_t op);
 /// @param s       Session owning the singleton services.
 /// @param klass   Requested class key.
 /// @param rmi_ctx The RMI context whose object table the dispatch uses (the
-///                session itself on a server, the standalone's own context
-///                otherwise); services that create RMI objects of their own
+///                session itself); services that create RMI objects of their own
 ///                (`__WishMedia`'s players) file them there. May be null.
 /// @return The singleton's `dynamic_ptr`, or an empty `dynamic_ptr` if
 ///         @p klass is not one of the singleton protocol classes (or the

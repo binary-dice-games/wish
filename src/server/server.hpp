@@ -58,10 +58,14 @@ class server : public bison::rmi::server {
  public:
   /**
    * @brief Construct a wish server that borrows an externally-owned transport.
-   * @param transport Transport owned by the caller; must outlive the server.
-   * @param r         Renderer used by the frame loop.
+   * @param transport  Transport owned by the caller; must outlive the server.
+   * @param r          Renderer used by the frame loop.
+   * @param serializer How RMI messages are represented; must match the clients'.
    */
-  explicit server(bison::rmi::transport::server_transport_iface& transport, std::unique_ptr<renderer> r);
+  explicit server(
+      bison::rmi::transport::server_transport_iface& transport,
+      std::unique_ptr<renderer> r,
+      bison::rmi::shared::serializer_ptr serializer = bison::rmi::shared::default_serializer());
 
   ~server();
 

@@ -1,8 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /**
  * @file frame_pacer.hpp
- * @brief Fixed-rate scheduling for the render loops of wish::server and
- *        wish::standalone.
+ * @brief Fixed-rate scheduling for the render loop of wish::server.
  */
 #pragma once
 

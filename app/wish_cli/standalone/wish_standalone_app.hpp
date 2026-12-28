@@ -9,12 +9,11 @@
 #include "src/client/app_registry.hpp"
 #include "src/client/wish_app_host.hpp"
 
-#include "src/app/standalone/standalone_app.hpp"
-
 #include <standalone/standalone.hpp>
 
 #include <atomic>
 #include <future>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -140,41 +139,32 @@ class wish_standalone_session : public standalone, public wish_app_host {
 /**
  * @brief Entry point for `wish standalone [flags]`.
  *
- * Extends `bison::app::standalone_app` so it inherits gflags-based CLI
- * handling.  Only wish-specific behaviour is added here:
- *
- * - `run()` rejects `--transport`/`--host`/`--port`/`--name` (standalone mode
- *   fuses server and client into one process and has no transport to
- *   configure), and handles `--list`/`--describe`/`--run` before delegating
- *   to the base class.
- * - `register_classes()` registers the wish UI class hierarchy.
- * - `make_standalone()` creates a `wish_standalone_session` with the renderer
- *   selected by `--renderer`.
- * - `open_session()`/`close_session()` call `start()`/`stop()` instead of the
- *   base class's `connect()`/`disconnect()`, since `wish_standalone_session`
- *   also owns a render thread that must be started/joined.
- * - `on_session()` looks up the registered app by name, runs it, and blocks
- *   via `wait_until_done()`.
+ * Not a `bison::app::standalone_app`: that scaffold runs a bare
+ * `bison::rmi::standalone`, while `wish::standalone` pairs a `wish::client`
+ * with a `wish::server`.
  */
-class wish_standalone_app : public bison::app::standalone_app {
+class wish_standalone_app {
  public:
-  int run(int argc, char** argv) override;
-
- protected:
-  void register_classes() override;
-
-  std::unique_ptr<bison::rmi::standalone> make_standalone() override;
-
-  void open_session(bison::rmi::standalone& sa) override;
-  void close_session(bison::rmi::standalone& sa) override;
-
-  int on_session(bison::rmi::standalone& sa) override;
-
-  void on_error(const std::string& msg) const override;
+  /**
+   * @brief Parse flags and run the selected app until it is done or its
+   *        window is closed.
+   *
+   * Rejects `--transport`/`--host`/`--port`/`--name` (server and client share
+   * one process, so there is no transport to configure), and handles
+   * `--list`/`--describe` without opening a session.
+   * @return The process exit code.
+   */
+  int run(int argc, char** argv);
 
  private:
-  std::string app_name_; // as given on the command line (short or qualified), for messages/logging
-  const app_info* resolved_app_ = nullptr; // resolved once in run(), used by on_session()
+  /// Creates the session with the renderer selected by `--renderer`.
+  std::unique_ptr<wish_standalone_session> make_session();
+  /// Starts @p session, and profiling if asked for.
+  void open_session(wish_standalone_session& session);
+  /// Runs the app and blocks until it is done. Returns its exit code.
+  int run_app(wish_standalone_session& session);
+
+  const app_info* resolved_app_ = nullptr;
   std::vector<std::string> app_args_;
 };
 

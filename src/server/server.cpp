@@ -51,12 +51,16 @@ bool is_loopback_host(const std::string& host) {
   return host == "localhost" || host == "::1" || host == "[::1]" || host.rfind("127.", 0) == 0;
 }
 
-server::server(server_transport_iface& transport, std::unique_ptr<renderer> r)
-    : bison::rmi::server(transport),
+server::server(
+    server_transport_iface& transport,
+    std::unique_ptr<renderer> r,
+    bison::rmi::shared::serializer_ptr serializer)
+    : bison::rmi::server(transport, std::move(serializer)),
       renderer_(std::move(r)),
 #ifndef BISON_NO_NET_TRANSPORTS
-      network_transport_(dynamic_cast<socket_server_transport*>(&transport) != nullptr ||
-                         dynamic_cast<tls_socket_server_transport*>(&transport) != nullptr) {
+      network_transport_(
+          dynamic_cast<socket_server_transport*>(&transport) != nullptr ||
+          dynamic_cast<tls_socket_server_transport*>(&transport) != nullptr) {
 }
 #else
       // bison built without network transports (browser build): every

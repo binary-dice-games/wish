@@ -162,7 +162,7 @@ class web_renderer : public imgui_renderer {
    * @brief Answer any QUERY_TREE requests queued since the last call, and
    *        push a LOG_EVENT for any log entries logged since the last call.
    *
-   * Called by `wish::server::render_loop` / `wish::standalone::render_loop`
+   * Called by `wish::server::render_loop`
    * right after this session's `render_session()` calls complete, while the
    * session's context write-lock is still held -- see
    * `src/automation/DESIGN.md`. At that point `hit_test_map_` holds exactly

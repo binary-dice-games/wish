@@ -28,15 +28,17 @@ using bdg::wish::ui_element;
 
 namespace {
 
-// Records what a frame draws: how often each Label/Button class is rendered,
+// Records what a frame draws: how many nodes, the labels and their positions,
 // and the images asked for.
 class recording_renderer : public imgui_renderer {
  public:
   std::map<std::string, ImVec2> label_pos; // Label text -> screen position
   int labels = 0;
+  int nodes = 0;
   std::vector<std::string> images;
 
   void render_node(const ui_element& node, const context& s) override {
+    ++nodes;
     const ImVec2 at = ImGui::GetCursorScreenPos();
     imgui_renderer::render_node(node, s);
     if (node.class_key() == "Label"_key) {
@@ -54,6 +56,7 @@ class recording_renderer : public imgui_renderer {
   void reset() {
     label_pos.clear();
     labels = 0;
+    nodes = 0;
     images.clear();
   }
 };
@@ -223,6 +226,12 @@ TEST_F(ImguiClipTest, SkippedTreeRowsKeepTheScrollRangeAndPositions) {
     EXPECT_FLOAT_EQ(window_->Scroll.y, y);
     EXPECT_FLOAT_EQ(window_->ContentSize.y, range);
   }
+}
+
+TEST_F(ImguiClipTest, ClosedTreeRowsOutOfViewCostNoRenderCall) {
+  auto map = bdg::wish::import_json(tree_json(1000));
+  settle(*map[""]);
+  EXPECT_LT(renderer_->nodes, 200); // the 100 open rows, and those in view
 }
 
 TEST_F(ImguiClipTest, SelectingAnOffScreenTreeRowScrollsToIt) {
