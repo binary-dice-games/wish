@@ -553,6 +553,54 @@ TEST_F(ImguiRendererTest, TableRowBackgroundColorFillsTheRow) {
   EXPECT_EQ(count_band_vertices(""), 0u);
 }
 
+// ── "ellipsis": text cut by its measured width ──────────────────────────────
+
+TEST_F(ImguiRendererTest, EllipsisLabelTakesNoMoreThanItsWidth) {
+  auto map = bdg::wish::import_json(
+      R"({"type":"Label","text":"a long caption that cannot fit","ellipsis":true,"width":60})");
+
+  renderer_->begin_frame();
+  in_window([&] { renderer_->render_node(*map[""], *sess_); });
+  renderer_->end_frame();
+
+  EXPECT_FLOAT_EQ(map[""]->last_rendered_size().x, 60.0f);
+}
+
+TEST_F(ImguiRendererTest, EllipsisLabelThatFitsKeepsItsTextWidth) {
+  auto map = bdg::wish::import_json(R"({"type":"Label","text":"ab","ellipsis":true,"width":200})");
+
+  float text_width = 0.0f;
+  renderer_->begin_frame();
+  in_window([&] {
+    renderer_->render_node(*map[""], *sess_);
+    text_width = ImGui::CalcTextSize("ab").x;
+  });
+  renderer_->end_frame();
+
+  EXPECT_FLOAT_EQ(map[""]->last_rendered_size().x, text_width);
+}
+
+TEST_F(ImguiRendererTest, EllipsisSelectableDrawsOnlyWhatFitsItsWidth) {
+  const auto glyph_vertices = [&](const std::string& fields) {
+    auto map = bdg::wish::import_json(
+        R"({"type":"Selectable","label":"a long caption that cannot fit","width":60)" + fields + "}");
+    int count = 0;
+    renderer_->begin_frame();
+    in_window([&] {
+      const int before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+      renderer_->render_node(*map[""], *sess_);
+      count = ImGui::GetWindowDrawList()->VtxBuffer.Size - before;
+    });
+    renderer_->end_frame();
+    return count;
+  };
+
+  const int clipped = glyph_vertices("");
+  const int ellipsized = glyph_vertices(R"(,"ellipsis":true)");
+  EXPECT_GT(ellipsized, 0);
+  EXPECT_LT(ellipsized, clipped);
+}
+
 // ── Selectable: plain click, and children-overlay support ───────────────────
 
 TEST_F(ImguiRendererTest, SelectableEmitsChangedWithCorrectPayload) {

@@ -25,6 +25,7 @@
 #include "src/rmi/shared/profiling.hpp"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <array>
@@ -761,6 +762,31 @@ static std::string get_theme_color(const ui_element& node, const context& s, key
   return !variant.empty() ? variant : node.get_as<std::string>(base_key, "");
 }
 
+/// @brief Draws [@p text, @p text_end) on one line from @p pos, ending in
+/// "..." when its measured width is more than @p width.
+static void draw_text_ellipsized(ImVec2 pos, float width, const char* text, const char* text_end) {
+  const ImVec2 size = ImGui::CalcTextSize(text, text_end);
+  const ImVec2 max(pos.x + width, pos.y + size.y);
+  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), pos, max, max.x, text, text_end, &size);
+}
+
+/// @brief An `ellipsis` Label: like TextUnformatted(), but no wider than
+/// @p width (0 = the available width).
+static void ellipsized_text(const std::string& text, float width) {
+  ImGuiWindow* window = ImGui::GetCurrentWindow();
+  if (window->SkipItems)
+    return;
+  if (width <= 0.0f)
+    width = std::max(0.0f, ImGui::GetContentRegionAvail().x);
+  const char* text_end = text.c_str() + text.size();
+  const ImVec2 size = ImGui::CalcTextSize(text.c_str(), text_end);
+  const ImVec2 pos(window->DC.CursorPos.x, window->DC.CursorPos.y + window->DC.CurrLineTextBaseOffset);
+  const ImVec2 box(std::min(size.x, width), size.y);
+  ImGui::ItemSize(box, 0.0f);
+  if (ImGui::ItemAdd(ImRect(pos, ImVec2(pos.x + box.x, pos.y + box.y)), 0))
+    draw_text_ellipsized(pos, width, text.c_str(), text_end);
+}
+
 void render_label(imgui_renderer&, const ui_element& node0, const context& s) {
   const auto& node = static_cast<const ui_label&>(node0);
   const std::string& text = node.text_ref();
@@ -776,7 +802,10 @@ void render_label(imgui_renderer&, const ui_element& node0, const context& s) {
   // host window's edge.
   if (wrap)
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x);
-  ImGui::TextUnformatted(text.c_str());
+  if (!wrap && node.ellipsis())
+    ellipsized_text(text, node.width(0.0f));
+  else
+    ImGui::TextUnformatted(text.c_str());
   if (wrap)
     ImGui::PopTextWrapPos();
   if (!color.empty())
@@ -2465,12 +2494,19 @@ void render_selectable(imgui_renderer& r, const ui_element& node0, const context
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
   }
-  if (ImGui::Selectable(label.c_str(), &v, flags, ImVec2(w, h))) {
+  // "ellipsis": the Selectable gets no visible label, and the text is drawn
+  // over it, cut to the item's width.
+  const bool ellipsis = node.ellipsis();
+  const float text_width = w > 0.0f ? w : ImGui::GetContentRegionAvail().x;
+  const ImVec2 text_pos(top_left.x, top_left.y + ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset);
+  if (ImGui::Selectable(ellipsis ? "##ellipsis" : label.c_str(), &v, flags, ImVec2(w, h))) {
     const_cast<ui_element&>(node0)["selected"_key] = v;
     dynamic payload;
     payload["selected"_key] = v;
     enqueue_event(s, node.wish_id(), "changed"_key, std::move(payload));
   }
+  if (ellipsis && ImGui::IsItemVisible())
+    draw_text_ellipsized(text_pos, text_width, label.c_str(), ImGui::FindRenderedTextEnd(label.c_str()));
   if (rounding > 0.0f)
     ImGui::PopStyleColor(3);
 
