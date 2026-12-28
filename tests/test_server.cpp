@@ -323,16 +323,19 @@ class recording_renderer : public wish::renderer {
   void end_frame() override {}
 
   void render_server_frame(const std::vector<wish::sync_context_ptr>& sessions) override {
-    std::lock_guard<std::mutex> lk(mtx);
-    ++server_frame_calls;
-    last_sessions_seen = sessions.size();
+    // Before locking mtx: render_node() locks it with the session locked.
+    bool extension_seen = false;
     for (const auto& sync_ctx : sessions) {
       auto sess = wish::context_rlock{*sync_ctx};
       for (const auto& [key, win] : sess->top_level_objects) {
         if (win && win->as<bdg::bison::key_t>(dynamic::CLASS) == bdg::bison::key_t{"MenuBarExtension"})
-          menu_bar_extension_seen_by_server_frame = true;
+          extension_seen = true;
       }
     }
+    std::lock_guard<std::mutex> lk(mtx);
+    ++server_frame_calls;
+    last_sessions_seen = sessions.size();
+    menu_bar_extension_seen_by_server_frame |= extension_seen;
     cv.notify_all();
   }
 
