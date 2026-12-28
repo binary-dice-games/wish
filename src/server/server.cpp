@@ -304,12 +304,20 @@ bool server::slot_due(const frame_pacer& pacer, frame_pacer::clock::time_point n
   return pacer.due(now);
 }
 
+std::vector<sync_context_ptr> server::snapshot_sessions() const {
+  std::vector<sync_context_ptr> snapshot;
+  auto lp = session_contexts().rlock();
+  snapshot.reserve(lp->size());
+  for (const auto& [id, sp] : *lp)
+    snapshot.push_back(sp);
+  return snapshot;
+}
+
 void server::sleep_until_next_iteration() {
   static constexpr std::chrono::milliseconds kPollInterval{5};
   bool pending = pending_render_;
   if (!pending) {
-    auto lp = session_contexts().rlock();
-    for (const auto& [id, sp] : *lp)
+    for (const auto& sp : snapshot_sessions())
       pending = pending || context_rlock{*sp}->dirty.load(std::memory_order_acquire) > 0;
   }
   // Wake exactly when a wanted frame is due; a fixed sleep would overshoot
@@ -327,18 +335,9 @@ void server::render_iteration() {
       // requests are never delayed by an idle skip below.
       bool had_activity = renderer_->poll_events();
 
-      // Snapshot the set of sync_context pointers under a brief
-      // session_contexts() rlock; reused below both for the cheap dirty scan
-      // and (if needed) for rendering/ticking. This lets different sessions
-      // render without blocking each other and keeps session_contexts()
-      // unblocked for session lifecycle operations.
-      std::vector<sync_context_ptr> sessions_snapshot;
-      {
-        auto lp = session_contexts().rlock();
-        sessions_snapshot.reserve(lp->size());
-        for (const auto& [id, sp] : *lp)
-          sessions_snapshot.push_back(sp);
-      }
+      // Reused below both for the cheap dirty scan and (if needed) for
+      // rendering/ticking.
+      const std::vector<sync_context_ptr> sessions_snapshot = snapshot_sessions();
 
       // Simulation ticks at a steady ~60 Hz cadence regardless of whether a
       // frame actually gets drawn this iteration -- see renderer::tick()'s

@@ -380,6 +380,10 @@ class server : public bison::rmi::server {
   // One render_loop() iteration (everything but the sleep); shared by the
   // internal loop and run_frame().
   void render_iteration();
+  // The sessions, copied under a brief session_contexts() rlock. Lock a session
+  // only through such a copy: a dispatch takes the map's lock while it holds
+  // its session's (see on_create_object()), so the other order can deadlock.
+  std::vector<sync_context_ptr> snapshot_sessions() const;
   // render_loop()'s sleep: input polling interval, cut short for a due frame.
   void sleep_until_next_iteration();
   bool slot_due(const frame_pacer& pacer, frame_pacer::clock::time_point now,

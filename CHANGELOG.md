@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A server could hang when a client connected or disconnected while another request was being handled: the render loop and request handling took the same two locks in opposite order.
 - `Window.focus_request` works for a window that was hidden until then: its docked tab becomes the selected one.
 - bison updated: `key_t` hash maps (field caches, method tables, class registry) no longer put every key in one bucket, so field and method lookups are constant time again.
 - `DockSpaceViewport` with `passthru` no longer paints its opaque background over the windows behind it.

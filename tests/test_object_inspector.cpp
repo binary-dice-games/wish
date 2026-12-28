@@ -252,10 +252,10 @@ TEST_F(ObjectInspectorDispatchTest, EnumFlagsIntFieldGetsInputTextWithFlagText) 
   EXPECT_EQ(w->as<bison::key_t>(dynamic::CLASS), "InputText"_key);
 }
 
-TEST_F(ObjectInspectorDispatchTest, RangedFloatFieldGetsSliderFloat) {
+TEST_F(ObjectInspectorDispatchTest, RangedFloatFieldGetsDragFloat) {
   auto w = find_value_widget("Speed");
   ASSERT_TRUE(w);
-  EXPECT_EQ(w->as<bison::key_t>(dynamic::CLASS), "SliderFloat"_key);
+  EXPECT_EQ(w->as<bison::key_t>(dynamic::CLASS), "DragFloat"_key);
 }
 
 TEST_F(ObjectInspectorDispatchTest, PlainStringFieldGetsSingleLineInputText) {
@@ -387,7 +387,7 @@ TEST_F(ObjectInspectorDispatchTest, ValueWidgetsFillTheColumnWidth) {
   check("Score");     // SliderInt
   check("Direction"); // Combo (Enum)
   check("Perms");     // InputText (EnumFlags)
-  check("Speed");     // SliderFloat
+  check("Speed");     // DragFloat
   check("Name");      // InputText (plain string)
   check("Color");     // ColorEdit
   check("Offset");    // InputText (comma-text vector fallback)

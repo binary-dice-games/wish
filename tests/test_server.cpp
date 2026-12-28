@@ -16,6 +16,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <future>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -226,6 +227,73 @@ TEST(ServerTest, TwoClientsGetSeparateSessions) {
     c2.disconnect();
   }
 
+  srv.stop();
+}
+
+// ── Lock order ────────────────────────────────────────────────────────────────
+
+namespace {
+
+/// Idle once the sessions are drawn. Pauses the render loop once, between its
+/// last look at the sessions in an idle iteration and the sleep that follows.
+class pausing_renderer : public wish::null_renderer {
+ public:
+  bool poll_events() override {
+    return false;
+  }
+  bool should_quit() const override {
+    if (armed.exchange(false)) {
+      paused.set_value();
+      resume.get_future().wait();
+    }
+    return false;
+  }
+
+  mutable std::atomic<bool> armed{false};
+  mutable std::promise<void> paused, resume;
+};
+
+} // namespace
+
+// The render loop must not wait for a session while it holds the sessions map:
+// a dispatch locks them the other way round, so both would wait forever once a
+// client connects or leaves (which needs the map for itself).
+TEST(ServerTest, ABusySessionDoesNotBlockTheSessionsMap) {
+  memory_server_transport transport;
+  auto owned_renderer = std::make_unique<pausing_renderer>();
+  pausing_renderer& renderer = *owned_renderer;
+  multi_tracking_server srv{transport, std::move(owned_renderer)};
+  srv.start();
+  {
+    client c{transport.connect()};
+    c.connect();
+    wish::sync_context_ptr busy;
+    {
+      auto contexts = srv.session_contexts().rlock();
+      ASSERT_EQ(contexts->size(), 1u);
+      busy = contexts->begin()->second;
+    }
+    // Once nothing is left to draw, the loop looks at the session as it goes to sleep.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (wish::context_rlock { *busy } -> dirty.load(std::memory_order_acquire) > 0) {
+      ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    auto paused = renderer.paused.get_future();
+    renderer.armed = true;
+    ASSERT_EQ(paused.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+
+    std::future<void> map_free;
+    {
+      wish::context_wlock in_dispatch{*busy};
+      renderer.resume.set_value();
+      std::this_thread::sleep_for(std::chrono::milliseconds(50)); // the loop reaches the session
+      map_free = std::async(std::launch::async, [&srv] { auto contexts = srv.session_contexts().wlock(); });
+      EXPECT_EQ(map_free.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    }
+    map_free.wait();
+    c.disconnect();
+  }
   srv.stop();
 }
 
