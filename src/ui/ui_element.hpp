@@ -841,6 +841,9 @@ class ui_label : public cloneable_ui_element<ui_label> {
   const std::string& text_ref() const { return cached_field_str(text_field_, bison::key_t{"text"}); }
 
   bool wrap(bool def = false) const { return cached_field_or<bool>(wrap_field_, bison::key_t{"wrap"}, def); }
+  bool ellipsis(bool def = false) const {
+    return cached_field_or<bool>(ellipsis_field_, bison::key_t{"ellipsis"}, def);
+  }
 
   /// @brief Resolved text color hex string for the active theme: the
   ///        `text_color_light`/`text_color_dark` variant matching @p is_light
@@ -861,6 +864,7 @@ class ui_label : public cloneable_ui_element<ui_label> {
  private:
   mutable bison::field_cache text_field_;
   mutable bison::field_cache wrap_field_;
+  mutable bison::field_cache ellipsis_field_;
   mutable bison::field_cache text_color_field_;
   mutable bison::field_cache text_color_light_field_;
   mutable bison::field_cache text_color_dark_field_;
@@ -962,10 +966,14 @@ class ui_selectable : public cloneable_ui_element<ui_selectable> {
   bool selected(bool def = false) const {
     return cached_field_or<bool>(selected_field_, bison::key_t{"selected"}, def);
   }
+  bool ellipsis(bool def = false) const {
+    return cached_field_or<bool>(ellipsis_field_, bison::key_t{"ellipsis"}, def);
+  }
 
  private:
   mutable bison::field_cache label_field_;
   mutable bison::field_cache selected_field_;
+  mutable bison::field_cache ellipsis_field_;
 };
 
 // ── Sliders, drags ──────────────────────────────────────────────────────────
