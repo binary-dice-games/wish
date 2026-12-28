@@ -19,6 +19,14 @@ void register_selectable() {
           attr<Description>("Text shown inside the selectable area."),
           attr<Category>("Content")});
   proto->addField(
+      "ellipsis"_rkey,
+      field{
+          bool{false},
+          attr<DisplayName>("Ellipsis"),
+          attr<Description>("When true, a label too wide for the item is cut to what fits, followed by "
+                            "\"...\", instead of being clipped."),
+          attr<Category>("Appearance")});
+  proto->addField(
       "selected"_rkey,
       field{
           false,

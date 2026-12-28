@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ContextMenu.lazy` and its `opening` event: the menu's items are built by
   the application when the user opens it.
-
+- `ellipsis` on `Label` and `Selectable`: text too wide for the widget ends in
+  "..." at the measured width. `Label` also gains `width`.
 - `wish::server` takes an optional RMI serializer. With `bison::rmi::shared::null_serializer` on both ends of a memory transport, messages between a client and a server in one process are not encoded.
 
 ### Changed

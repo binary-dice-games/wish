@@ -52,6 +52,21 @@ void register_label() {
           attr<Description>("When true, wraps text to the available width instead of overflowing/"
                             "clipping on one line."),
           attr<Category>("Appearance")});
+  proto->addField(
+      "ellipsis"_rkey,
+      field{
+          bool{false},
+          attr<DisplayName>("Ellipsis"),
+          attr<Description>("When true, text too wide for `width` is cut to what fits, followed by "
+                            "\"...\". Ignored when wrap is true."),
+          attr<Category>("Appearance")});
+  proto->addField(
+      "width"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Width"),
+          attr<Description>("Width in pixels an `ellipsis` label is cut to. 0 uses the available width."),
+          attr<Category>("Layout")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Label"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A read-only text element."));
   dynamic::addClass(
